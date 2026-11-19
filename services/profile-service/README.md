@@ -6,22 +6,27 @@ Microservice REST chargé de gérer les profils des utilisatrices et leurs préf
 - Port : `8081`
 - Java : 17
 - Spring Boot : 3.3.5
-- Persistance : Spring Data JPA + H2
+- Persistance : Spring Data JPA + PostgreSQL (base dédiée `profile_db`)
 - Documentation : Springdoc OpenAPI / Swagger UI
 
-## Lancement local
+## Lancement avec Docker Compose (Microservice + PostgreSQL)
+
+Pour démarrer votre microservice avec sa base PostgreSQL dédiée en mode monoservice :
 
 ```bash
-mvn spring-boot:run
+docker compose up -d --build
 ```
 
-## Lancement Docker autonome
+Pour arrêter les conteneurs :
 
-Depuis ce dossier :
+```bash
+docker compose down
+```
+
+## Lancement Docker unitaire
 
 ```bash
 docker build -t glow-profile-service .
-docker run --rm -p 8081:8081 glow-profile-service
 ```
 
 ## Swagger
