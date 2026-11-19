@@ -1,0 +1,52 @@
+services:
+  partner-store-db:
+    image: postgres:16-alpine
+    container_name: partner-store-db
+    environment:
+      POSTGRES_DB: partner_store_db
+      POSTGRES_USER: partner_user
+      POSTGRES_PASSWORD: partner_password
+    volumes:
+      - partner_store_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U partner_user -d partner_store_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
+  partner-store-service:
+    build:
+      context: .
+      dockerfile: services/partner-store-service/Dockerfile
+    container_name: partner-store-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://partner-store-db:5432/partner_store_db
+      SPRING_DATASOURCE_USERNAME: partner_user
+      SPRING_DATASOURCE_PASSWORD: partner_password
+    depends_on:
+      partner-store-db:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+    networks:
+      - glow-network
+
+  # Ajoutez ici les autres services quand leurs Dockerfiles seront prêts.
+  # api-gateway:
+  #   build:
+  #     context: ./api-gateway
+  #   ports:
+  #     - "8087:8087"
+  #   depends_on:
+  #     - partner-store-service
+  #   networks:
+  #     - glow-network
+
+volumes:
+  partner_store_data:
+
+networks:
+  glow-network:
+    driver: bridge
