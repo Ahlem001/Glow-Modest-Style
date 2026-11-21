@@ -1,30 +1,210 @@
 services:
-  partner-store-db:
+
+  # ============================================================
+  # DATABASES
+  # ============================================================
+
+  profile-db:
     image: postgres:16-alpine
-    container_name: partner-store-db
+    container_name: profile-db
     environment:
-      POSTGRES_DB: partner_store_db
-      POSTGRES_USER: partner_user
-      POSTGRES_PASSWORD: partner_password
+      POSTGRES_DB: ${PROFILE_DB_NAME:-profile_db}
+      POSTGRES_USER: ${PROFILE_DB_USER:-profile_user}
+      POSTGRES_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_password}
     volumes:
-      - partner_store_data:/var/lib/postgresql/data
+      - profile_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U partner_user -d partner_store_db"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
     networks:
       - glow-network
 
+  catalog-db:
+    image: postgres:16-alpine
+    container_name: catalog-db
+    environment:
+      POSTGRES_DB: ${CATALOG_DB_NAME:-glow_catalog}
+      POSTGRES_USER: ${CATALOG_DB_USER:-glow_catalog}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-glow_catalog_dev}
+    volumes:
+      - catalog_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
+  planner-db:
+    image: postgres:16-alpine
+    container_name: planner-db
+    environment:
+      POSTGRES_DB: ${PLANNER_DB_NAME:-planner_db}
+      POSTGRES_USER: ${PLANNER_DB_USER:-planner_user}
+      POSTGRES_PASSWORD: ${PLANNER_DB_PASSWORD:-planner_password}
+    volumes:
+      - planner_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
+  favorites-db:
+    image: postgres:16-alpine
+    container_name: favorites-db
+    environment:
+      POSTGRES_DB: ${FAVORITES_DB_NAME:-favorites_db}
+      POSTGRES_USER: ${FAVORITES_DB_USER:-favorites_user}
+      POSTGRES_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+    volumes:
+      - favorites_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
+  partner-store-db:
+    image: postgres:16-alpine
+    container_name: partner-store-db
+    environment:
+      POSTGRES_DB: ${PARTNER_DB_NAME:-partner_store_db}
+      POSTGRES_USER: ${PARTNER_DB_USER:-partner_user}
+      POSTGRES_PASSWORD: ${PARTNER_DB_PASSWORD:-partner_password}
+    volumes:
+      - partner_store_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
+
+  # ============================================================
+  # PROFILE SERVICE - REST - PORT 8081
+  # ============================================================
+
+  profile-service:
+    build:
+      context: ./services/profile-service
+      dockerfile: Dockerfile
+    container_name: profile-service
+    environment:
+      SERVER_PORT: "8081"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://profile-db:5432/${PROFILE_DB_NAME:-profile_db}
+      SPRING_DATASOURCE_USERNAME: ${PROFILE_DB_USER:-profile_user}
+      SPRING_DATASOURCE_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_password}
+    depends_on:
+      profile-db:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    networks:
+      - glow-network
+
+  # ============================================================
+  # CATALOG SERVICE - REST - PORT 8082
+  # Uses DB_URL / DB_USERNAME / DB_PASSWORD as in its application.yml
+  # ============================================================
+
+  catalog-service:
+    build:
+      context: ./services/catalog-service
+      dockerfile: Dockerfile
+    container_name: catalog-service
+    environment:
+      SERVER_PORT: "8082"
+      DB_URL: jdbc:postgresql://catalog-db:5432/${CATALOG_DB_NAME:-glow_catalog}
+      DB_USERNAME: ${CATALOG_DB_USER:-glow_catalog}
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:-glow_catalog_dev}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+    networks:
+      - glow-network
+
+  # ============================================================
+  # PLANNER SERVICE - REST - PORT 8083
+  # ============================================================
+
+  planner-service:
+    build:
+      context: ./services/planner-service
+      dockerfile: Dockerfile
+    container_name: planner-service
+    environment:
+      SERVER_PORT: "8083"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://planner-db:5432/${PLANNER_DB_NAME:-planner_db}
+      SPRING_DATASOURCE_USERNAME: ${PLANNER_DB_USER:-planner_user}
+      SPRING_DATASOURCE_PASSWORD: ${PLANNER_DB_PASSWORD:-planner_password}
+      PROFILE_SERVICE_URL: http://profile-service:8081
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      RECOMMENDATION_SERVICE_HOST: recommendation-service
+      RECOMMENDATION_SERVICE_PORT: "9090"
+      PARTNER_STORE_SERVICE_URL: http://partner-store-service:8086
+    depends_on:
+      planner-db:
+        condition: service_healthy
+      profile-service:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+      recommendation-service:
+        condition: service_started
+      partner-store-service:
+        condition: service_started
+    ports:
+      - "8083:8083"
+    networks:
+      - glow-network
+
+  # ============================================================
+  # RECOMMENDATION SERVICE - gRPC - PORT 9090
+  # ============================================================
+
+  recommendation-service:
+    build:
+      context: ./services/recommendation-service
+      dockerfile: Dockerfile
+    container_name: recommendation-service
+    environment:
+      GRPC_SERVER_PORT: "9090"
+      CATALOG_SERVICE_HOST: catalog-service
+      CATALOG_SERVICE_PORT: "8082"
+    depends_on:
+      catalog-service:
+        condition: service_started
+    ports:
+      - "9090:9090"
+    networks:
+      - glow-network
+
+  # ============================================================
+  # PARTNER STORE SERVICE - SOAP - PORT 8086
+  # ============================================================
+
   partner-store-service:
     build:
-      context: .
-      dockerfile: services/partner-store-service/Dockerfile
+      context: ./services/partner-store-service
+      dockerfile: Dockerfile
     container_name: partner-store-service
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://partner-store-db:5432/partner_store_db
-      SPRING_DATASOURCE_USERNAME: partner_user
-      SPRING_DATASOURCE_PASSWORD: partner_password
+      SERVER_PORT: "8086"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://partner-store-db:5432/${PARTNER_DB_NAME:-partner_store_db}
+      SPRING_DATASOURCE_USERNAME: ${PARTNER_DB_USER:-partner_user}
+      SPRING_DATASOURCE_PASSWORD: ${PARTNER_DB_PASSWORD:-partner_password}
     depends_on:
       partner-store-db:
         condition: service_healthy
@@ -33,19 +213,73 @@ services:
     networks:
       - glow-network
 
-  # Ajoutez ici les autres services quand leurs Dockerfiles seront prêts.
-  # api-gateway:
-  #   build:
-  #     context: ./api-gateway
-  #   ports:
-  #     - "8087:8087"
-  #   depends_on:
-  #     - partner-store-service
-  #   networks:
-  #     - glow-network
+  # ============================================================
+  # FAVORITES & FEEDBACK SERVICE - REST - PORT 8085
+  # ============================================================
+
+  favorites-service:
+    build:
+      context: ./services/favorites-service
+      dockerfile: Dockerfile
+    container_name: favorites-service
+    environment:
+      SERVER_PORT: "8085"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://favorites-db:5432/${FAVORITES_DB_NAME:-favorites_db}
+      SPRING_DATASOURCE_USERNAME: ${FAVORITES_DB_USER:-favorites_user}
+      SPRING_DATASOURCE_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+    depends_on:
+      favorites-db:
+        condition: service_healthy
+    ports:
+      - "8085:8085"
+    networks:
+      - glow-network
+
+  # ============================================================
+  # API GATEWAY - PORT 8087
+  # ============================================================
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    environment:
+      SERVER_PORT: "8087"
+      PROFILE_SERVICE_URL: http://profile-service:8081
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      PLANNER_SERVICE_URL: http://planner-service:8083
+      FAVORITES_SERVICE_URL: http://favorites-service:8085
+    depends_on:
+      profile-service:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+      planner-service:
+        condition: service_started
+      favorites-service:
+        condition: service_started
+    ports:
+      - "8087:8087"
+    networks:
+      - glow-network
+
+
+# ============================================================
+# PERSISTENT VOLUMES
+# ============================================================
 
 volumes:
+  profile_data:
+  catalog_data:
+  planner_data:
+  favorites_data:
   partner_store_data:
+
+
+# ============================================================
+# SHARED NETWORK
+# ============================================================
 
 networks:
   glow-network:
