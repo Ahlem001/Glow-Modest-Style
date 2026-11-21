@@ -30,6 +30,6 @@ public class WebServiceConfig {
   }
   @Bean
   public XsdSchema partnerStoreSchema() {
-    return new SimpleXsdSchema(new ClassPathResource("contracts/partner-store.xsd"));
+    return new SimpleXsdSchema(new ClassPathResource("contracts/soap/partner-store.xsd"));
   }
 }
