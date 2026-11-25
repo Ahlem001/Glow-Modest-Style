@@ -5,7 +5,7 @@
 # =====================================================================
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8083}
   error:
     include-message: always
 
@@ -16,8 +16,8 @@ spring:
   # ---------- planner_db (PostgreSQL dediee au Planner) ----------
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/planner_db}
-    username: ${SPRING_DATASOURCE_USERNAME:planner}
-    password: ${SPRING_DATASOURCE_PASSWORD:planner}
+    username: ${SPRING_DATASOURCE_USERNAME:planner_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:planner_password}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:5}
@@ -52,17 +52,18 @@ planner:
       read-timeout: ${REST_READ_TIMEOUT:3s}
     # REST - Favorites & Feedback Service (Hadil)
     favorites:
-      base-url: ${FAVORITES_SERVICE_URL:http://localhost:8086}
+      base-url: ${FAVORITES_SERVICE_URL:http://localhost:8085}
       connect-timeout: ${REST_CONNECT_TIMEOUT:2s}
       read-timeout: ${REST_READ_TIMEOUT:3s}
     # gRPC - Recommendation Service (Molka) - contrat recommendation/v1
     recommendation:
-      host: ${RECOMMENDATION_GRPC_HOST:localhost}
-      port: ${RECOMMENDATION_GRPC_PORT:9090}
+      host: ${RECOMMENDATION_SERVICE_HOST:localhost}
+      port: ${RECOMMENDATION_SERVICE_PORT:9090}
       deadline: ${RECOMMENDATION_GRPC_DEADLINE:3s}
     # SOAP - Partner Store Service (Ahlem)
     partner-store:
-      url: ${PARTNER_STORE_SOAP_URL:http://localhost:8085/ws}
+      base-url: ${PARTNER_STORE_SERVICE_URL:http://localhost:8086}
+      path: /ws
       connect-timeout: ${SOAP_CONNECT_TIMEOUT:2s}
       read-timeout: ${SOAP_READ_TIMEOUT:3s}
   generation:
@@ -73,7 +74,7 @@ planner:
 grpc:
   client:
     recommendation:
-      address: static://${RECOMMENDATION_GRPC_HOST:localhost}:${RECOMMENDATION_GRPC_PORT:9090}
+      address: static://${RECOMMENDATION_SERVICE_HOST:localhost}:${RECOMMENDATION_SERVICE_PORT:9090}
       negotiation-type: plaintext
 
 # ---------- Resilience4j (S3-10) : appels sortants du Planner ----------
