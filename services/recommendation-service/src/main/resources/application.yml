@@ -3,6 +3,21 @@
 spring:
   application:
     name: recommendation-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/recommendation_db}
+    username: ${SPRING_DATASOURCE_USERNAME:recommendation_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:recommendation_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
 
 server:
   port: ${HTTP_PORT:8080}
