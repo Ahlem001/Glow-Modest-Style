@@ -72,6 +72,23 @@ services:
     networks:
       - glow-network
 
+  recommendation-db:
+    image: postgres:16-alpine
+    container_name: recommendation-db
+    environment:
+      POSTGRES_DB: ${RECOMMENDATION_DB_NAME:-recommendation_db}
+      POSTGRES_USER: ${RECOMMENDATION_DB_USER:-recommendation_user}
+      POSTGRES_PASSWORD: ${RECOMMENDATION_DB_PASSWORD:-recommendation_password}
+    volumes:
+      - recommendation_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - glow-network
+
   partner-store-db:
     image: postgres:16-alpine
     container_name: partner-store-db
@@ -180,12 +197,13 @@ services:
       dockerfile: Dockerfile
     container_name: recommendation-service
     environment:
-      GRPC_SERVER_PORT: "9090"
-      CATALOG_SERVICE_HOST: catalog-service
-      CATALOG_SERVICE_PORT: "8082"
+      GRPC_PORT: "9090"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://recommendation-db:5432/${RECOMMENDATION_DB_NAME:-recommendation_db}
+      SPRING_DATASOURCE_USERNAME: ${RECOMMENDATION_DB_USER:-recommendation_user}
+      SPRING_DATASOURCE_PASSWORD: ${RECOMMENDATION_DB_PASSWORD:-recommendation_password}
     depends_on:
-      catalog-service:
-        condition: service_started
+      recommendation-db:
+        condition: service_healthy
     ports:
       - "9090:9090"
     networks:
@@ -197,8 +215,9 @@ services:
 
   partner-store-service:
     build:
-      context: ./services/partner-store-service
-      dockerfile: Dockerfile
+      # Le Dockerfile SOAP copie aussi le dossier contracts/ a la racine.
+      context: .
+      dockerfile: services/partner-store-service/Dockerfile
     container_name: partner-store-service
     environment:
       SERVER_PORT: "8086"
@@ -275,6 +294,7 @@ volumes:
   planner_data:
   favorites_data:
   partner_store_data:
+  recommendation_data:
 
 
 # ============================================================
