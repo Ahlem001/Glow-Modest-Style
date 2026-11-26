@@ -1,11 +1,13 @@
 package tn.iit.glow.recommendation.service;
 
 import java.util.List;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import tn.iit.glow.recommendation.model.Product;
 
 /** Donnees de test (a remplacer par le Catalog). */
 @Component
+@Profile("demo")
 public class InMemoryProductSource implements ProductSource {
 
     private final List<Product> products = List.of(

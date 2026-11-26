@@ -1,0 +1,48 @@
+package tn.iit.glow.planner.client;
+
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import net.devh.boot.grpc.client.inject.GrpcClient;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import tn.iit.glow.planner.api.PlanTypes.Occasion;
+import tn.iit.glow.recommendation.grpc.Criteria;
+import tn.iit.glow.recommendation.grpc.RankRequest;
+import tn.iit.glow.recommendation.grpc.RankResponse;
+import tn.iit.glow.recommendation.grpc.RecommendationServiceGrpc;
+import tn.iit.glow.planner.client.UpstreamExceptions.Timeout;
+import tn.iit.glow.planner.client.UpstreamExceptions.Unavailable;
+
+@Component
+public class RecommendationClient {
+    @GrpcClient("recommendation")
+    private RecommendationServiceGrpc.RecommendationServiceBlockingStub stub;
+
+    @Value("${planner.clients.recommendation.deadline:3s}")
+    private Duration deadline;
+
+    public List<tn.iit.glow.recommendation.grpc.Recommendation> rank(
+            String style, List<String> colors, Occasion occasion, BigDecimal budget) {
+        Criteria criteria = Criteria.newBuilder()
+                .setStyle(style == null ? "" : style)
+                .addAllColors(colors)
+                .setOccasion(occasion.name())
+                .setMaxBudget(budget.doubleValue())
+                .build();
+        try {
+            RankResponse response = stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                    .rankProducts(RankRequest.newBuilder().setCriteria(criteria).setLimit(5).build());
+            return response.getRecommendationsList();
+        } catch (StatusRuntimeException exception) {
+            Status.Code code = exception.getStatus().getCode();
+            if (code == Status.Code.DEADLINE_EXCEEDED) {
+                throw new Timeout("Recommendation", exception);
+            }
+            throw new Unavailable("Recommendation", exception);
+        }
+    }
+}

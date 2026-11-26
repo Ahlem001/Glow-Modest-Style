@@ -7,6 +7,7 @@ import java.util.List;
 import net.devh.boot.grpc.server.service.GrpcService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.client.RestClientException;
 import tn.iit.glow.recommendation.service.RecommendationEngine;
 
 @GrpcService
@@ -62,13 +63,19 @@ public class RecommendationGrpcService extends RecommendationServiceGrpc.Recomme
                     .withDescription("max_budget ne peut pas etre negatif").asRuntimeException());
             return null;
         }
-        if (!engine.hasProducts()) {
-            observer.onError(Status.NOT_FOUND
-                    .withDescription("aucun produit disponible a classer").asRuntimeException());
-            return null;
-        }
         try {
-            return engine.recommend(request.getCriteria(), request.getLimit());
+            List<Recommendation> recommendations = engine.recommend(request.getCriteria(), request.getLimit());
+            if (recommendations.isEmpty()) {
+                observer.onError(Status.NOT_FOUND
+                        .withDescription("aucun produit disponible a classer").asRuntimeException());
+                return null;
+            }
+            return recommendations;
+        } catch (RestClientException e) {
+            log.warn("Catalog Service unavailable", e);
+            observer.onError(Status.UNAVAILABLE
+                    .withDescription("Catalog Service unavailable").asRuntimeException());
+            return null;
         } catch (RuntimeException e) {
             log.error("Erreur interne", e);
             observer.onError(Status.INTERNAL

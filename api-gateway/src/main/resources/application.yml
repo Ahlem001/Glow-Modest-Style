@@ -1,6 +1,5 @@
-
 server:
-  port: 8087
+  port: ${SERVER_PORT:8087}
 
 spring:
   application:
@@ -12,31 +11,49 @@ spring:
         webflux:
           routes:
             - id: profile-service
-              uri: http://localhost:8081
+              uri: ${PROFILE_SERVICE_URL:http://profile-service:8081}
               predicates:
                 - Path=/api/profiles/**
 
+            # /api/catalog/products -> /api/v1/products (idem looks, routines)
             - id: catalog-service
-              uri: http://localhost:8082
+              uri: ${CATALOG_SERVICE_URL:http://catalog-service:8082}
               predicates:
                 - Path=/api/catalog/**
+              filters:
+                - RewritePath=/api/catalog/(?<seg>.*), /api/v1/$\{seg}
 
+            # /api/favorites/** -> /api/v1/favorites/**
             - id: favorites-service
-              uri: http://localhost:8083
+              uri: ${FAVORITES_SERVICE_URL:http://favorites-service:8085}
               predicates:
                 - Path=/api/favorites/**
+              filters:
+                - RewritePath=/api/favorites(?<seg>.*), /api/v1/favorites$\{seg}
 
+            # Planner REST: forwards the OpenAPI paths without rewriting them.
             - id: planner-service
-              uri: http://localhost:8084
+              uri: ${PLANNER_SERVICE_URL:http://planner-service:8083}
               predicates:
-                - Path=/api/planner/**
+                - Path=/api/v1/plans/**
 
-            - id: recommendation-service
-              uri: http://localhost:8085
-              predicates:
-                - Path=/api/recommendations/**
-
+            # /api/partners/** -> /ws/** (endpoint SOAP)
             - id: partner-store-service
-              uri: http://localhost:8086
+              uri: ${PARTNER_STORE_SERVICE_URL:http://partner-store-service:8086}
               predicates:
                 - Path=/api/partners/**
+              filters:
+                - RewritePath=/api/partners/?(?<seg>.*), /ws/$\{seg}
+                - PreserveHostHeader
+
+            # The SOAP WSDL advertises /ws as its operation endpoint.
+            - id: partner-store-soap-endpoint
+              uri: ${PARTNER_STORE_SERVICE_URL:http://partner-store-service:8086}
+              predicates:
+                - Path=/ws,/ws/**
+              filters:
+                - PreserveHostHeader
+
+            # recommendation-service : retiré volontairement.
+            # Il expose du gRPC (9090), pas de HTTP : cette route ne peut pas fonctionner.
+            # Il est appelé uniquement par le planner.

@@ -47,10 +47,6 @@ public class RecommendationEngine {
         return out;
     }
 
-    public boolean hasProducts() {
-        return !source.findAll().isEmpty();
-    }
-
     private Recommendation toProto(ScoredProduct sp, int rank, boolean alternative) {
         return Recommendation.newBuilder()
                 .setProductId(sp.product().id())

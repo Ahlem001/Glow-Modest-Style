@@ -151,15 +151,18 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${PLANNER_DB_PASSWORD:-planner_password}
       PROFILE_SERVICE_URL: http://profile-service:8081
       CATALOG_SERVICE_URL: http://catalog-service:8082
-      RECOMMENDATION_SERVICE_HOST: recommendation-service
-      RECOMMENDATION_SERVICE_PORT: "9090"
-      PARTNER_STORE_SERVICE_URL: http://partner-store-service:8086
+      FAVORITES_SERVICE_URL: http://favorites-service:8085
+      RECOMMENDATION_GRPC_HOST: recommendation-service
+      RECOMMENDATION_GRPC_PORT: "9090"
+      PARTNER_STORE_SOAP_URL: http://partner-store-service:8086/ws
     depends_on:
       planner-db:
         condition: service_healthy
       profile-service:
         condition: service_started
       catalog-service:
+        condition: service_started
+      favorites-service:
         condition: service_started
       recommendation-service:
         condition: service_started
@@ -180,9 +183,8 @@ services:
       dockerfile: Dockerfile
     container_name: recommendation-service
     environment:
-      GRPC_SERVER_PORT: "9090"
-      CATALOG_SERVICE_HOST: catalog-service
-      CATALOG_SERVICE_PORT: "8082"
+      GRPC_PORT: "9090"
+      CATALOG_URL: http://catalog-service:8082
     depends_on:
       catalog-service:
         condition: service_started
@@ -197,8 +199,8 @@ services:
 
   partner-store-service:
     build:
-      context: ./services/partner-store-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/partner-store-service/Dockerfile
     container_name: partner-store-service
     environment:
       SERVER_PORT: "8086"
@@ -219,14 +221,15 @@ services:
 
   favorites-service:
     build:
-      context: ./services/favorites-service
+      context: ./services/favorites-feedback-service
       dockerfile: Dockerfile
     container_name: favorites-service
     environment:
       SERVER_PORT: "8085"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://favorites-db:5432/${FAVORITES_DB_NAME:-favorites_db}
-      SPRING_DATASOURCE_USERNAME: ${FAVORITES_DB_USER:-favorites_user}
-      SPRING_DATASOURCE_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+      DB_URL: jdbc:postgresql://favorites-db:5432/${FAVORITES_DB_NAME:-favorites_db}
+      DB_USERNAME: ${FAVORITES_DB_USER:-favorites_user}
+      DB_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+      DB_DRIVER: org.postgresql.Driver
     depends_on:
       favorites-db:
         condition: service_healthy
@@ -250,6 +253,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog-service:8082
       PLANNER_SERVICE_URL: http://planner-service:8083
       FAVORITES_SERVICE_URL: http://favorites-service:8085
+      PARTNER_STORE_SERVICE_URL: http://partner-store-service:8086
     depends_on:
       profile-service:
         condition: service_started
@@ -258,6 +262,8 @@ services:
       planner-service:
         condition: service_started
       favorites-service:
+        condition: service_started
+      partner-store-service:
         condition: service_started
     ports:
       - "8087:8087"
