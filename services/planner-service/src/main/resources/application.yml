@@ -60,6 +60,8 @@ planner:
       host: ${RECOMMENDATION_SERVICE_HOST:localhost}
       port: ${RECOMMENDATION_SERVICE_PORT:9090}
       deadline: ${RECOMMENDATION_GRPC_DEADLINE:3s}
+      # false = RPC unaire RankProducts ; true = RPC server-streaming StreamRecommendations
+      use-streaming: ${RECOMMENDATION_USE_STREAMING:false}
     # SOAP - Partner Store Service (Ahlem)
     partner-store:
       base-url: ${PARTNER_STORE_SERVICE_URL:http://localhost:8086}
@@ -70,14 +72,8 @@ planner:
     max-looks: ${PLANNER_MAX_LOOKS:3}
     max-alternatives: ${PLANNER_MAX_ALTERNATIVES:2}
 
-# Si le TP utilise net.devh grpc-client-spring-boot-starter (@GrpcClient("recommendation"))
-grpc:
-  client:
-    recommendation:
-      address: static://${RECOMMENDATION_SERVICE_HOST:localhost}:${RECOMMENDATION_SERVICE_PORT:9090}
-      negotiation-type: plaintext
-
 # ---------- Resilience4j (S3-10) : appels sortants du Planner ----------
+# Les erreurs "metier" (profil inexistant, aucun produit) ne comptent pas comme des pannes.
 resilience4j:
   circuitbreaker:
     configs:
@@ -90,21 +86,18 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 3
         register-health-indicator: true
     instances:
-      profileService:     { base-config: default }
-      catalogService:     { base-config: default }
-      recommendationService: { base-config: default }
-      partnerStoreService:   { base-config: default }
-  retry:
-    instances:
+      profileService:
+        base-config: default
+        ignore-exceptions:
+          - tn.iit.glow.planner.exception.ProfileNotFoundException
       catalogService:
-        max-attempts: 3
-        wait-duration: 500ms
-        enable-exponential-backoff: true
-        exponential-backoff-multiplier: 2
-  timelimiter:
-    instances:
+        base-config: default
       recommendationService:
-        timeout-duration: ${RECOMMENDATION_GRPC_DEADLINE:3s}
+        base-config: default
+        ignore-exceptions:
+          - tn.iit.glow.planner.exception.NoRankedProductsException
+      partnerStoreService:
+        base-config: default
 
 # ---------- OpenAPI / Swagger (springdoc) ----------
 springdoc:

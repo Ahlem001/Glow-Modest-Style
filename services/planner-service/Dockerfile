@@ -40,10 +40,10 @@ USER spring
 
 # Aucune URL de service n'est figee dans l'image :
 # elles sont injectees au lancement (docker-compose / .env) - S4-04.2
-ENV SERVER_PORT=8080 \
+ENV SERVER_PORT=8083 \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -Djava.security.egd=file:/dev/./urandom"
 
-EXPOSE 8080
+EXPOSE 8083
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
   CMD curl -fs http://localhost:${SERVER_PORT}/actuator/health || exit 1
