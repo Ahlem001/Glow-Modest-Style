@@ -1,0 +1,44 @@
+server:
+  port: ${SERVER_PORT:8087}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: profile-service
+              uri: ${PROFILE_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/profiles/**
+
+            - id: catalog-service
+              uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/catalog,/api/catalog/**
+              filters:
+                - 'RewritePath=/api/catalog(?<remaining>/?.*), /api/v1/products$\{remaining}'
+
+            - id: favorites-feedback-service
+              uri: ${FAVORITES_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/favorites,/api/favorites/**
+              filters:
+                - 'RewritePath=/api/favorites(?<remaining>/?.*), /api/v1/favorites$\{remaining}'
+
+            - id: planner-service
+              uri: ${PLANNER_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/planner/**
+
+            - id: recommendation-service
+              uri: ${RECOMMENDATION_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/recommendations/**
+
+            - id: partner-store-service
+              uri: ${PARTNER_STORE_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/partners/**

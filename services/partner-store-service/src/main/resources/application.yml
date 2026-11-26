@@ -1,0 +1,19 @@
+server:
+  port: 8086
+spring:
+  application:
+    name: partner-store-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/partner_store_db}
+    username: ${SPRING_DATASOURCE_USERNAME:partner_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:partner_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    show-sql: false
+logging:
+  level:
+    org.springframework.ws: INFO
+    com.glowmodest.partnerstore: INFO

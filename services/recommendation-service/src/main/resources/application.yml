@@ -1,0 +1,49 @@
+# Configuration externalisee : chaque valeur peut etre surchargee par une
+# variable d'environnement (docker-compose / .env). Aucune adresse en dur dans le code.
+spring:
+  application:
+    name: recommendation-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/recommendation_db}
+    username: ${SPRING_DATASOURCE_USERNAME:recommendation_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:recommendation_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+
+server:
+  port: ${HTTP_PORT:8080}
+
+grpc:
+  server:
+    port: ${GRPC_PORT:9090}
+    reflection-service-enabled: true
+
+# Client REST vers le Catalog Service (etape 5)
+catalog:
+  url: ${CATALOG_URL:http://localhost:8081}
+  timeout-ms: ${CATALOG_TIMEOUT_MS:2000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+# Logs sur stdout (pas de fichier), exige par l'enonce
+logging:
+  level:
+    root: ${LOG_LEVEL:INFO}
+    tn.iit.glow: ${APP_LOG_LEVEL:INFO}
