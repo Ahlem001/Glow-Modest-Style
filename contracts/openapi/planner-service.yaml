@@ -15,8 +15,6 @@ info:
 servers:
   - url: http://localhost:8087
     description: Via l'API Gateway
-  - url: http://localhost:8083
-    description: Planner en direct (port expose par docker-compose)
   - url: http://planner-service:8083
     description: DNS interne Docker Compose
 
@@ -255,9 +253,9 @@ components:
       required: [productId, name, category, price, rank]
       properties:
         productId:
-          type: string
-          description: Identifiant renvoye par Recommendation (gRPC) ou par le Catalog
-          example: P2
+          type: integer
+          format: int64
+          example: 12
         name:
           type: string
           example: Hijab mousseline beige
@@ -287,7 +285,8 @@ components:
           default: false
           description: true si le produit remplace un produit indisponible ou hors budget
         replacesProductId:
-          type: string
+          type: integer
+          format: int64
           nullable: true
         availability:
           $ref: '#/components/schemas/Availability'
@@ -326,7 +325,8 @@ components:
           type: string
           example: Appliquer la creme hydratante
         productId:
-          type: string
+          type: integer
+          format: int64
           nullable: true
         productName:
           type: string

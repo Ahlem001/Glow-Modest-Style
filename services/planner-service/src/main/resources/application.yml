@@ -5,7 +5,7 @@
 # =====================================================================
 
 server:
-  port: ${SERVER_PORT:8083}
+  port: ${SERVER_PORT:8080}
   error:
     include-message: always
 
@@ -16,8 +16,8 @@ spring:
   # ---------- planner_db (PostgreSQL dediee au Planner) ----------
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/planner_db}
-    username: ${SPRING_DATASOURCE_USERNAME:planner_user}
-    password: ${SPRING_DATASOURCE_PASSWORD:planner_password}
+    username: ${SPRING_DATASOURCE_USERNAME:planner}
+    password: ${SPRING_DATASOURCE_PASSWORD:planner}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:5}
@@ -57,23 +57,30 @@ planner:
       read-timeout: ${REST_READ_TIMEOUT:3s}
     # gRPC - Recommendation Service (Molka) - contrat recommendation/v1
     recommendation:
-      host: ${RECOMMENDATION_SERVICE_HOST:localhost}
-      port: ${RECOMMENDATION_SERVICE_PORT:9090}
+      host: ${RECOMMENDATION_GRPC_HOST:localhost}
+      port: ${RECOMMENDATION_GRPC_PORT:9090}
       deadline: ${RECOMMENDATION_GRPC_DEADLINE:3s}
-      # false = RPC unaire RankProducts ; true = RPC server-streaming StreamRecommendations
-      use-streaming: ${RECOMMENDATION_USE_STREAMING:false}
+      # tout le catalogue est classe : le Planner a besoin de chaque categorie pour composer la tenue
+      limit: ${RECOMMENDATION_LIMIT:100}
     # SOAP - Partner Store Service (Ahlem)
     partner-store:
-      base-url: ${PARTNER_STORE_SERVICE_URL:http://localhost:8086}
-      path: /ws
+      url: ${PARTNER_STORE_SOAP_URL:http://localhost:8086/ws}
       connect-timeout: ${SOAP_CONNECT_TIMEOUT:2s}
       read-timeout: ${SOAP_READ_TIMEOUT:3s}
   generation:
     max-looks: ${PLANNER_MAX_LOOKS:3}
+    # hijab + haut + bas (ou robe/abaya) + sac, et eventuellement une touche beaute
+    max-look-items: ${PLANNER_MAX_LOOK_ITEMS:5}
     max-alternatives: ${PLANNER_MAX_ALTERNATIVES:2}
 
+# Si le TP utilise net.devh grpc-client-spring-boot-starter (@GrpcClient("recommendation"))
+grpc:
+  client:
+    recommendation:
+      address: static://${RECOMMENDATION_GRPC_HOST:localhost}:${RECOMMENDATION_GRPC_PORT:9090}
+      negotiation-type: plaintext
+
 # ---------- Resilience4j (S3-10) : appels sortants du Planner ----------
-# Les erreurs "metier" (profil inexistant, aucun produit) ne comptent pas comme des pannes.
 resilience4j:
   circuitbreaker:
     configs:
@@ -86,18 +93,21 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 3
         register-health-indicator: true
     instances:
-      profileService:
-        base-config: default
-        ignore-exceptions:
-          - tn.iit.glow.planner.exception.ProfileNotFoundException
+      profileService:     { base-config: default }
+      catalogService:     { base-config: default }
+      recommendationService: { base-config: default }
+      partnerStoreService:   { base-config: default }
+  retry:
+    instances:
       catalogService:
-        base-config: default
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+  timelimiter:
+    instances:
       recommendationService:
-        base-config: default
-        ignore-exceptions:
-          - tn.iit.glow.planner.exception.NoRankedProductsException
-      partnerStoreService:
-        base-config: default
+        timeout-duration: ${RECOMMENDATION_GRPC_DEADLINE:3s}
 
 # ---------- OpenAPI / Swagger (springdoc) ----------
 springdoc:

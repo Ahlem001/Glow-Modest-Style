@@ -72,23 +72,6 @@ services:
     networks:
       - glow-network
 
-  recommendation-db:
-    image: postgres:16-alpine
-    container_name: recommendation-db
-    environment:
-      POSTGRES_DB: ${RECOMMENDATION_DB_NAME:-recommendation_db}
-      POSTGRES_USER: ${RECOMMENDATION_DB_USER:-recommendation_user}
-      POSTGRES_PASSWORD: ${RECOMMENDATION_DB_PASSWORD:-recommendation_password}
-    volumes:
-      - recommendation_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - glow-network
-
   partner-store-db:
     image: postgres:16-alpine
     container_name: partner-store-db
@@ -168,15 +151,18 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${PLANNER_DB_PASSWORD:-planner_password}
       PROFILE_SERVICE_URL: http://profile-service:8081
       CATALOG_SERVICE_URL: http://catalog-service:8082
-      RECOMMENDATION_SERVICE_HOST: recommendation-service
-      RECOMMENDATION_SERVICE_PORT: "9090"
-      PARTNER_STORE_SERVICE_URL: http://partner-store-service:8086
+      FAVORITES_SERVICE_URL: http://favorites-service:8085
+      RECOMMENDATION_GRPC_HOST: recommendation-service
+      RECOMMENDATION_GRPC_PORT: "9090"
+      PARTNER_STORE_SOAP_URL: http://partner-store-service:8086/ws
     depends_on:
       planner-db:
         condition: service_healthy
       profile-service:
         condition: service_started
       catalog-service:
+        condition: service_started
+      favorites-service:
         condition: service_started
       recommendation-service:
         condition: service_started
@@ -198,12 +184,10 @@ services:
     container_name: recommendation-service
     environment:
       GRPC_PORT: "9090"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://recommendation-db:5432/${RECOMMENDATION_DB_NAME:-recommendation_db}
-      SPRING_DATASOURCE_USERNAME: ${RECOMMENDATION_DB_USER:-recommendation_user}
-      SPRING_DATASOURCE_PASSWORD: ${RECOMMENDATION_DB_PASSWORD:-recommendation_password}
+      CATALOG_URL: http://catalog-service:8082
     depends_on:
-      recommendation-db:
-        condition: service_healthy
+      catalog-service:
+        condition: service_started
     ports:
       - "9090:9090"
     networks:
@@ -215,7 +199,6 @@ services:
 
   partner-store-service:
     build:
-      # Le Dockerfile SOAP copie aussi le dossier contracts/ a la racine.
       context: .
       dockerfile: services/partner-store-service/Dockerfile
     container_name: partner-store-service
@@ -238,14 +221,15 @@ services:
 
   favorites-service:
     build:
-      context: ./services/favorites-service
+      context: ./services/favorites-feedback-service
       dockerfile: Dockerfile
     container_name: favorites-service
     environment:
       SERVER_PORT: "8085"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://favorites-db:5432/${FAVORITES_DB_NAME:-favorites_db}
-      SPRING_DATASOURCE_USERNAME: ${FAVORITES_DB_USER:-favorites_user}
-      SPRING_DATASOURCE_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+      DB_URL: jdbc:postgresql://favorites-db:5432/${FAVORITES_DB_NAME:-favorites_db}
+      DB_USERNAME: ${FAVORITES_DB_USER:-favorites_user}
+      DB_PASSWORD: ${FAVORITES_DB_PASSWORD:-favorites_password}
+      DB_DRIVER: org.postgresql.Driver
     depends_on:
       favorites-db:
         condition: service_healthy
@@ -269,6 +253,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog-service:8082
       PLANNER_SERVICE_URL: http://planner-service:8083
       FAVORITES_SERVICE_URL: http://favorites-service:8085
+      PARTNER_STORE_SERVICE_URL: http://partner-store-service:8086
     depends_on:
       profile-service:
         condition: service_started
@@ -277,6 +262,8 @@ services:
       planner-service:
         condition: service_started
       favorites-service:
+        condition: service_started
+      partner-store-service:
         condition: service_started
     ports:
       - "8087:8087"
@@ -294,7 +281,6 @@ volumes:
   planner_data:
   favorites_data:
   partner_store_data:
-  recommendation_data:
 
 
 # ============================================================

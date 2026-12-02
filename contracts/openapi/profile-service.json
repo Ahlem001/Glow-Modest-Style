@@ -1,0 +1,230 @@
+﻿{
+    "openapi":  "3.0.1",
+    "info":  {
+                 "title":  "Profile Service API",
+                 "description":  "API REST de gestion des profils et des préférences utilisateurs (style, couleurs, budget) - Projet Glow \u0026 Modest Style",
+                 "contact":  {
+                                 "name":  "Amina"
+                             },
+                 "version":  "1.0.0"
+             },
+    "servers":  [
+                    {
+                        "url":  "http://localhost:8081",
+                        "description":  "Generated server url"
+                    }
+                ],
+    "tags":  [
+                 {
+                     "name":  "Profiles",
+                     "description":  "Gestion des profils et préférences utilisateurs"
+                 }
+             ],
+    "paths":  {
+                  "/api/profiles/{id}":  {
+                                             "get":  {
+                                                         "tags":  [
+                                                                      "Profiles"
+                                                                  ],
+                                                         "summary":  "Consulter un profil",
+                                                         "description":  "Retourne les détails d\u0027un profil à partir de son identifiant.",
+                                                         "operationId":  "getProfile",
+                                                         "parameters":  [
+                                                                            {
+                                                                                "name":  "id",
+                                                                                "in":  "path",
+                                                                                "required":  true,
+                                                                                "schema":  {
+                                                                                               "type":  "integer",
+                                                                                               "format":  "int64"
+                                                                                           }
+                                                                            }
+                                                                        ],
+                                                         "responses":  {
+                                                                           "200":  {
+                                                                                       "description":  "OK",
+                                                                                       "content":  {
+                                                                                                       "*/*":  {
+                                                                                                                   "schema":  {
+                                                                                                                                  "$ref":  "#/components/schemas/Profile"
+                                                                                                                              }
+                                                                                                               }
+                                                                                                   }
+                                                                                   }
+                                                                       }
+                                                     },
+                                             "put":  {
+                                                         "tags":  [
+                                                                      "Profiles"
+                                                                  ],
+                                                         "summary":  "Modifier un profil",
+                                                         "description":  "Met à jour les informations et préférences d\u0027un profil existant.",
+                                                         "operationId":  "updateProfile",
+                                                         "parameters":  [
+                                                                            {
+                                                                                "name":  "id",
+                                                                                "in":  "path",
+                                                                                "required":  true,
+                                                                                "schema":  {
+                                                                                               "type":  "integer",
+                                                                                               "format":  "int64"
+                                                                                           }
+                                                                            }
+                                                                        ],
+                                                         "requestBody":  {
+                                                                             "content":  {
+                                                                                             "application/json":  {
+                                                                                                                      "schema":  {
+                                                                                                                                     "$ref":  "#/components/schemas/Profile"
+                                                                                                                                 }
+                                                                                                                  }
+                                                                                         },
+                                                                             "required":  true
+                                                                         },
+                                                         "responses":  {
+                                                                           "200":  {
+                                                                                       "description":  "OK",
+                                                                                       "content":  {
+                                                                                                       "*/*":  {
+                                                                                                                   "schema":  {
+                                                                                                                                  "$ref":  "#/components/schemas/Profile"
+                                                                                                                              }
+                                                                                                               }
+                                                                                                   }
+                                                                                   }
+                                                                       }
+                                                     },
+                                             "delete":  {
+                                                            "tags":  [
+                                                                         "Profiles"
+                                                                     ],
+                                                            "summary":  "Supprimer un profil",
+                                                            "description":  "Supprime définitivement un profil.",
+                                                            "operationId":  "deleteProfile",
+                                                            "parameters":  [
+                                                                               {
+                                                                                   "name":  "id",
+                                                                                   "in":  "path",
+                                                                                   "required":  true,
+                                                                                   "schema":  {
+                                                                                                  "type":  "integer",
+                                                                                                  "format":  "int64"
+                                                                                              }
+                                                                               }
+                                                                           ],
+                                                            "responses":  {
+                                                                              "200":  {
+                                                                                          "description":  "OK"
+                                                                                      }
+                                                                          }
+                                                        }
+                                         },
+                  "/api/profiles":  {
+                                        "get":  {
+                                                    "tags":  [
+                                                                 "Profiles"
+                                                             ],
+                                                    "summary":  "Lister tous les profils",
+                                                    "description":  "Retourne la liste complète de tous les profils enregistrés.",
+                                                    "operationId":  "getAllProfiles",
+                                                    "responses":  {
+                                                                      "200":  {
+                                                                                  "description":  "OK",
+                                                                                  "content":  {
+                                                                                                  "*/*":  {
+                                                                                                              "schema":  {
+                                                                                                                             "type":  "array",
+                                                                                                                             "items":  {
+                                                                                                                                           "$ref":  "#/components/schemas/Profile"
+                                                                                                                                       }
+                                                                                                                         }
+                                                                                                          }
+                                                                                              }
+                                                                              }
+                                                                  }
+                                                },
+                                        "post":  {
+                                                     "tags":  [
+                                                                  "Profiles"
+                                                              ],
+                                                     "summary":  "Créer un profil",
+                                                     "description":  "Enregistre un nouveau profil avec ses préférences et son budget.",
+                                                     "operationId":  "createProfile",
+                                                     "requestBody":  {
+                                                                         "content":  {
+                                                                                         "application/json":  {
+                                                                                                                  "schema":  {
+                                                                                                                                 "$ref":  "#/components/schemas/Profile"
+                                                                                                                             }
+                                                                                                              }
+                                                                                     },
+                                                                         "required":  true
+                                                                     },
+                                                     "responses":  {
+                                                                       "200":  {
+                                                                                   "description":  "OK",
+                                                                                   "content":  {
+                                                                                                   "*/*":  {
+                                                                                                               "schema":  {
+                                                                                                                              "$ref":  "#/components/schemas/Profile"
+                                                                                                                          }
+                                                                                                           }
+                                                                                               }
+                                                                               }
+                                                                   }
+                                                 }
+                                    }
+              },
+    "components":  {
+                       "schemas":  {
+                                       "Profile":  {
+                                                       "required":  [
+                                                                        "budget",
+                                                                        "email",
+                                                                        "fullName",
+                                                                        "stylePreference"
+                                                                    ],
+                                                       "type":  "object",
+                                                       "properties":  {
+                                                                          "id":  {
+                                                                                     "type":  "integer",
+                                                                                     "format":  "int64"
+                                                                                 },
+                                                                          "fullName":  {
+                                                                                           "maxLength":  120,
+                                                                                           "minLength":  0,
+                                                                                           "type":  "string"
+                                                                                       },
+                                                                          "email":  {
+                                                                                        "maxLength":  160,
+                                                                                        "minLength":  0,
+                                                                                        "type":  "string"
+                                                                                    },
+                                                                          "stylePreference":  {
+                                                                                                  "maxLength":  60,
+                                                                                                  "minLength":  0,
+                                                                                                  "type":  "string"
+                                                                                              },
+                                                                          "favoriteColors":  {
+                                                                                                 "maxLength":  200,
+                                                                                                 "minLength":  0,
+                                                                                                 "type":  "string"
+                                                                                             },
+                                                                          "budget":  {
+                                                                                         "minimum":  0.0,
+                                                                                         "exclusiveMinimum":  false,
+                                                                                         "type":  "number"
+                                                                                     },
+                                                                          "createdAt":  {
+                                                                                            "type":  "string",
+                                                                                            "format":  "date-time"
+                                                                                        },
+                                                                          "updatedAt":  {
+                                                                                            "type":  "string",
+                                                                                            "format":  "date-time"
+                                                                                        }
+                                                                      }
+                                                   }
+                                   }
+                   }
+}

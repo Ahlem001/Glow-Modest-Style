@@ -5,9 +5,9 @@ spring:
   application:
     name: profile-service
   datasource:
-    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:postgresql://${DB_HOST:profile-db}:${DB_PORT:5432}/${DB_NAME:profile_db}}}
-    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:${PROFILE_DB_USER:profile_user}}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:${PROFILE_DB_PASSWORD:profile_password}}}
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:profile_db}}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:

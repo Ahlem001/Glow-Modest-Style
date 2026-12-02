@@ -1,22 +1,34 @@
-# API Gateway – tests de routage avec mocks
+# API Gateway – Tests de routage
 
-Ces scripts Python simulent temporairement les microservices pour tester les routes de l'API Gateway.
+## 1. Objectif
 
-## Ports
+Vérifier que l'API Gateway reçoit les requêtes HTTP et les redirige vers le microservice correspondant.
 
-- API Gateway : `8087`
-- Profile mock : `8081`
-- Catalog mock : `8082`
-- Favorites mock : `8083`
-- Planner mock : `8084`
-- Recommendation mock : `8085`
-- Partner Store mock : `8086`
+## 2. Configuration
 
-## Important : mocks et vrais services
+- API Gateway : `http://localhost:8087`
+- Profile Service : port `8081`
+- Catalog Service : port `8082`
+- Favorites Service : port `8083`
+- Planner Service : port `8084`
+- Recommendation Service : port `8085`
+- Partner Store Service : port `8086`
 
-Le dépôt contient maintenant les vrais microservices Catalog (Mariem) et Favorites & Feedback (Hadil), sur les ports `8082` et `8083`.
+## 3. Résultats des tests
 
-- Pour tester les vrais services, démarre le projet avec `docker compose up --build` à la racine.
-- Pour tester les mocks Python, arrête d'abord les vrais services et la Gateway, puis démarre les mocks et la Gateway séparément.
+| Microservice | Endpoint testé | Résultat |
+|---|---|---|
+| Profile | `/api/profiles/test` | Succès |
+| Catalog | `/api/catalog/test` | Succès |
+| Favorites | `/api/favorites/test` | Succès |
+| Planner | `/api/planner/test` | Succès |
+| Recommendation | `/api/recommendations/test` | Succès |
+| Partner Store | `/api/partners/test` | Succès |
 
-Ne lance pas les mocks Catalog/Favorites et les vrais services simultanément : les ports sont déjà utilisés.
+## 4. Conclusion
+
+Les six routes configurées dans l'API Gateway ont été testées avec succès à l'aide de serveurs Python simulant les microservices.
+
+Les réponses HTTP confirment que les requêtes sont correctement redirigées vers les ports correspondants.
+
+**Remarque :** les tests utilisent des services simulés (mocks). L'intégration avec les véritables microservices devra être vérifiée lorsque ceux-ci seront disponibles.
