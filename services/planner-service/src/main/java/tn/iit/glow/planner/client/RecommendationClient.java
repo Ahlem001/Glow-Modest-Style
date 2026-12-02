@@ -25,6 +25,10 @@ public class RecommendationClient {
     @Value("${planner.clients.recommendation.deadline:3s}")
     private Duration deadline;
 
+    /** Nombre de produits classes demandes : tout le catalogue, pour pouvoir composer une tenue complete. */
+    @Value("${planner.clients.recommendation.limit:100}")
+    private int limit = 100;
+
     public List<tn.iit.glow.recommendation.grpc.Recommendation> rank(
             String style, List<String> colors, Occasion occasion, BigDecimal budget) {
         Criteria criteria = Criteria.newBuilder()
@@ -35,7 +39,7 @@ public class RecommendationClient {
                 .build();
         try {
             RankResponse response = stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
-                    .rankProducts(RankRequest.newBuilder().setCriteria(criteria).setLimit(5).build());
+                    .rankProducts(RankRequest.newBuilder().setCriteria(criteria).setLimit(limit).build());
             return response.getRecommendationsList();
         } catch (StatusRuntimeException exception) {
             Status.Code code = exception.getStatus().getCode();

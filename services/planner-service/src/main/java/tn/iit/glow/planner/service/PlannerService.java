@@ -6,7 +6,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +23,7 @@ import tn.iit.glow.planner.api.PlanResponse.LookItem;
 import tn.iit.glow.planner.api.PlanResponse.Routine;
 import tn.iit.glow.planner.api.PlanResponse.RoutineStep;
 import tn.iit.glow.planner.api.PlanTypes.AvailabilityStatus;
+import tn.iit.glow.planner.api.PlanTypes.Occasion;
 import tn.iit.glow.planner.api.PlanTypes.PlanStatus;
 import tn.iit.glow.planner.api.PlanTypes.ProductCategory;
 import tn.iit.glow.planner.api.PlanTypes.RoutineType;
@@ -59,7 +59,7 @@ public class PlannerService {
             PartnerStoreClient partnerStoreClient,
             GeneratedPlanRepository planRepository,
             ObjectMapper objectMapper,
-            @Value("${planner.generation.max-look-items:3}") int maxLookItems) {
+            @Value("${planner.generation.max-look-items:5}") int maxLookItems) {
         this.profileClient = profileClient;
         this.catalogClient = catalogClient;
         this.recommendationClient = recommendationClient;
@@ -105,6 +105,9 @@ public class PlannerService {
         }
 
         List<Candidate> candidates = orderCandidates(productsById, recommendations);
+        if (!candidates.isEmpty()) {
+            candidates = completeWithCatalog(candidates, productsById.values());
+        }
         if (candidates.isEmpty()) {
             candidates = catalogFallback(productsById.values());
             if (!recommendations.isEmpty()) {
@@ -113,7 +116,7 @@ public class PlannerService {
             }
         }
 
-        List<Candidate> selected = selectLookItems(candidates, request.budget());
+        List<Candidate> selected = selectLookItems(candidates, request.budget(), request.occasion());
         if (selected.isEmpty()) {
             throw new NoCandidateProducts();
         }
@@ -205,6 +208,23 @@ public class PlannerService {
         return candidates;
     }
 
+    /**
+     * Le Recommendation Service peut ne classer qu'une partie du catalogue : les produits restants
+     * sont ajoutes apres les produits recommandes, pour que chaque piece de la tenue puisse etre trouvee.
+     */
+    private List<Candidate> completeWithCatalog(List<Candidate> ranked, Iterable<CatalogProduct> products) {
+        Set<Long> included = new HashSet<>();
+        ranked.forEach(candidate -> included.add(candidate.product().id()));
+        List<Candidate> completed = new ArrayList<>(ranked);
+        int rank = ranked.stream().mapToInt(Candidate::rank).max().orElse(0);
+        for (Candidate candidate : catalogFallback(products)) {
+            if (included.add(candidate.product().id())) {
+                completed.add(new Candidate(candidate.product(), ++rank, null, false, null));
+            }
+        }
+        return completed;
+    }
+
     private List<Candidate> catalogFallback(Iterable<CatalogProduct> products) {
         List<CatalogProduct> sorted = new ArrayList<>();
         products.forEach(sorted::add);
@@ -216,28 +236,129 @@ public class PlannerService {
         return candidates;
     }
 
-    private List<Candidate> selectLookItems(List<Candidate> candidates, BigDecimal budget) {
+    /**
+     * Compose une tenue complete et coherente :
+     * hijab + haut + bas, ou hijab + piece complete (robe / abaya), puis un sac,
+     * et enfin une touche beaute si le budget le permet (une piece par categorie).
+     * Les produits sont parcourus selon l'affinite avec l'occasion puis le classement
+     * du Recommendation Service ; le budget des pieces obligatoires restantes est reserve.
+     */
+    private List<Candidate> selectLookItems(List<Candidate> candidates, BigDecimal budget, Occasion occasion) {
         List<Candidate> ordered = candidates.stream()
-                .sorted(Comparator.comparing(Candidate::alternative).thenComparingInt(Candidate::rank))
+                .filter(candidate -> slotOf(candidate) != null)
+                .sorted(Comparator.comparing(Candidate::alternative)
+                        .thenComparing(Comparator.comparingInt(
+                                (Candidate candidate) -> OccasionStyleRules.affinity(occasion, candidate.product()))
+                                .reversed())
+                        .thenComparingInt(Candidate::rank))
                 .toList();
+        Candidate firstGarment = ordered.stream()
+                .filter(candidate -> GARMENT_SLOTS.contains(slotOf(candidate)))
+                .findFirst()
+                .orElse(null);
+        boolean onePieceFirst = firstGarment != null && ONE_PIECE.equals(slotOf(firstGarment));
+        List<List<String>> outfits = onePieceFirst
+                ? List.of(ONE_PIECE_OUTFIT, SEPARATES_OUTFIT)
+                : List.of(SEPARATES_OUTFIT, ONE_PIECE_OUTFIT);
+
+        List<Candidate> best = List.of();
+        int bestRequired = -1;
+        for (List<String> requiredSlots : outfits) {
+            List<Candidate> look = composeLook(ordered, budget, requiredSlots);
+            int filledRequired = (int) look.stream().filter(item -> requiredSlots.contains(slotOf(item))).count();
+            if (filledRequired == requiredSlots.size()) {
+                return look;
+            }
+            if (filledRequired > bestRequired) {
+                best = look;
+                bestRequired = filledRequired;
+            }
+        }
+        return best;
+    }
+
+    private List<Candidate> composeLook(List<Candidate> ordered, BigDecimal budget, List<String> requiredSlots) {
         List<Candidate> selected = new ArrayList<>();
-        Set<ProductCategory> categories = EnumSet.noneOf(ProductCategory.class);
+        Set<String> filled = new HashSet<>();
         BigDecimal total = BigDecimal.ZERO;
+
+        // 1) Pieces obligatoires, en gardant de quoi payer les pieces obligatoires encore manquantes.
         for (Candidate candidate : ordered) {
-            ProductCategory category = category(candidate.product().category());
-            if (category == null || categories.contains(category)
-                    || total.add(candidate.product().price()).compareTo(budget) > 0) {
+            if (selected.size() >= maxLookItems) {
+                break;
+            }
+            String slot = slotOf(candidate);
+            if (!requiredSlots.contains(slot) || filled.contains(slot)) {
+                continue;
+            }
+            BigDecimal reserve = cheapestMissing(ordered, requiredSlots, filled, slot);
+            if (total.add(candidate.product().price()).add(reserve).compareTo(budget) > 0) {
                 continue;
             }
             selected.add(candidate);
-            categories.add(category);
+            filled.add(slot);
             total = total.add(candidate.product().price());
+        }
+
+        // 2) Complements : le sac, puis une piece beaute ou un accessoire si le budget le permet.
+        for (String slot : OPTIONAL_SLOTS) {
             if (selected.size() >= maxLookItems) {
+                break;
+            }
+            for (Candidate candidate : ordered) {
+                if (!slot.equals(slotOf(candidate)) || filled.contains(slot)
+                        || total.add(candidate.product().price()).compareTo(budget) > 0) {
+                    continue;
+                }
+                selected.add(candidate);
+                filled.add(slot);
+                total = total.add(candidate.product().price());
                 break;
             }
         }
         return selected;
     }
+
+    /** Prix minimal necessaire pour completer les autres pieces obligatoires encore vides. */
+    private BigDecimal cheapestMissing(
+            List<Candidate> ordered, List<String> requiredSlots, Set<String> filled, String currentSlot) {
+        BigDecimal reserve = BigDecimal.ZERO;
+        for (String slot : requiredSlots) {
+            if (slot.equals(currentSlot) || filled.contains(slot)) {
+                continue;
+            }
+            reserve = reserve.add(ordered.stream()
+                    .filter(candidate -> slot.equals(slotOf(candidate)))
+                    .map(candidate -> candidate.product().price())
+                    .min(Comparator.naturalOrder())
+                    .orElse(BigDecimal.ZERO));
+        }
+        return reserve;
+    }
+
+    /** Emplacement d'une piece dans la tenue ; null si la categorie est inconnue. */
+    private String slotOf(Candidate candidate) {
+        ProductCategory category = category(candidate.product().category());
+        if (category == null) {
+            return null;
+        }
+        return switch (category) {
+            case HIJAB -> "HIJAB";
+            case TOP -> "TOP";
+            case BOTTOM -> "BOTTOM";
+            case DRESS, CLOTHING -> ONE_PIECE;
+            case BAG -> "BAG";
+            case MAKEUP -> "MAKEUP";
+            case SKINCARE -> "SKINCARE";
+            case ACCESSORY -> "ACCESSORY";
+        };
+    }
+
+    private static final String ONE_PIECE = "ONE_PIECE";
+    private static final Set<String> GARMENT_SLOTS = Set.of("TOP", "BOTTOM", ONE_PIECE);
+    private static final List<String> SEPARATES_OUTFIT = List.of("HIJAB", "TOP", "BOTTOM");
+    private static final List<String> ONE_PIECE_OUTFIT = List.of("HIJAB", ONE_PIECE);
+    private static final List<String> OPTIONAL_SLOTS = List.of("BAG", "MAKEUP", "SKINCARE", "ACCESSORY");
 
     private List<Routine> buildRoutines(GeneratePlanRequest request, List<LookItem> items) {
         if (Boolean.FALSE.equals(request.includeRoutine())) {

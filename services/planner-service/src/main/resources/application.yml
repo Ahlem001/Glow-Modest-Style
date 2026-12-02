@@ -60,6 +60,8 @@ planner:
       host: ${RECOMMENDATION_GRPC_HOST:localhost}
       port: ${RECOMMENDATION_GRPC_PORT:9090}
       deadline: ${RECOMMENDATION_GRPC_DEADLINE:3s}
+      # tout le catalogue est classe : le Planner a besoin de chaque categorie pour composer la tenue
+      limit: ${RECOMMENDATION_LIMIT:100}
     # SOAP - Partner Store Service (Ahlem)
     partner-store:
       url: ${PARTNER_STORE_SOAP_URL:http://localhost:8086/ws}
@@ -67,7 +69,8 @@ planner:
       read-timeout: ${SOAP_READ_TIMEOUT:3s}
   generation:
     max-looks: ${PLANNER_MAX_LOOKS:3}
-    max-look-items: ${PLANNER_MAX_LOOK_ITEMS:3}
+    # hijab + haut + bas (ou robe/abaya) + sac, et eventuellement une touche beaute
+    max-look-items: ${PLANNER_MAX_LOOK_ITEMS:5}
     max-alternatives: ${PLANNER_MAX_ALTERNATIVES:2}
 
 # Si le TP utilise net.devh grpc-client-spring-boot-starter (@GrpcClient("recommendation"))
