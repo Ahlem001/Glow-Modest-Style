@@ -1,133 +1,121 @@
-# Glow Modest Style
+# Glow-Modest-Style
 
-**A microservices-based modest-fashion platform for personalized outfit planning and product recommendations.**
+Application de gestion et de recommandations de tenues modestes, organisée en microservices.
 
-Glow Modest Style is a student team project that helps users explore modest-fashion products and build outfit plans based on their style preferences, favorite colors, occasion, and budget.
+## Lancer les services avec Docker Compose
 
-## Project overview
+Exécutez les commandes depuis la racine du projet, dans le dossier qui contient `docker-compose.yml`.
 
-The application combines a web interface with independently deployed backend services. It uses three distinct communication approaches for different responsibilities:
+### Démarrage
 
-- **REST** for the API Gateway and the main application services.
-- **gRPC** for the product recommendation service.
-- **SOAP** for partner-store stock availability.
+Vérifier la configuration Docker Compose :
 
-Each backend service owns its data store. The Docker Compose environment defines separate PostgreSQL databases for the Profile, Catalog, Planner, Favorites, and Partner Store services.
-
-## Main capabilities
-
-- Manage user profiles and fashion preferences.
-- Browse a product catalog.
-- Generate outfit plans using an occasion and a budget.
-- Rank products using style, color, occasion, and budget criteria.
-- Manage favorites and user feedback.
-- Check product availability through the partner-store SOAP service.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    User[User] --> Web[React Web App]
-    Web --> Gateway[API Gateway - REST]
-
-    Gateway --> Profile[Profile Service - REST]
-    Gateway --> Catalog[Catalog Service - REST]
-    Gateway --> Planner[Planner Service - REST]
-    Gateway --> Favorites[Favorites Service - REST]
-
-    Planner -->|gRPC| Recommendation[Recommendation Service]
-    Planner -->|SOAP| Partner[Partner Store Service]
-
-    Profile --> ProfileDB[(Profile PostgreSQL)]
-    Catalog --> CatalogDB[(Catalog PostgreSQL)]
-    Planner --> PlannerDB[(Planner PostgreSQL)]
-    Favorites --> FavoritesDB[(Favorites PostgreSQL)]
-    Partner --> PartnerDB[(Partner Store PostgreSQL)]
+```bash
+docker compose config --quiet
 ```
 
-## Technology stack
+Construire les images et démarrer tous les services en arrière-plan :
 
-| Area | Technologies |
-|---|---|
-| Frontend | React, TypeScript, Vite, Tailwind CSS |
-| Backend | Java 17, Spring Boot |
-| API communication | REST, gRPC, SOAP |
-| Databases | PostgreSQL |
-| Containerization | Docker, Docker Compose |
+```bash
+docker compose up --build -d
+```
 
-## Services and local ports
+Vérifier l'état des conteneurs :
 
-| Component | Protocol | Local port |
+```bash
+docker compose ps
+```
+
+### Services et adresses locales
+
+| Service | Type | Port local |
 |---|---|---:|
-| API Gateway | REST | `8087` |
+| API Gateway | REST / proxy | `8087` |
 | Profile Service | REST | `8081` |
 | Catalog Service | REST | `8082` |
 | Planner Service | REST | `8083` |
 | Favorites Service | REST | `8085` |
-| Partner Store Service | SOAP | `8086` |
+| Partner Store | SOAP | `8086` |
 | Recommendation Service | gRPC | `9090` |
 
-For requests from the host computer, use `localhost`. For service-to-service communication inside Docker Compose, use the Compose service names instead of `localhost`.
+Pour les appels depuis l'ordinateur hôte, utilisez `http://localhost:<port>`. Entre conteneurs, Docker Compose utilise les noms des services, par exemple `http://catalog-service:8082`; n'utilisez pas `localhost` pour joindre un autre conteneur.
 
-## Run the project locally
+L'interface REST publique passe par le Gateway : `http://localhost:8087`.
 
-### Prerequisites
+### Vérifier le routage
 
-- Docker Engine
-- Docker Compose v2
-
-Run the following commands from the repository root, where `docker-compose.yml` is located.
-
-**Linux / WSL with Docker Engine:**
-
-```bash
-sudo docker compose config --quiet
-sudo docker compose up --build -d
-sudo docker compose ps
-```
-
-Use `docker compose` without `sudo` when your Docker environment does not require elevated permissions.
-
-### Check the REST Gateway
+Ces commandes vérifient que le Gateway répond et transmet les requêtes :
 
 ```bash
 curl -i http://localhost:8087/api/profiles
 curl -i http://localhost:8087/api/catalog/products
+curl -i http://localhost:8087/api/v1/plans/999
 ```
 
-The SOAP WSDL is published by the Partner Store service at:
+Les deux premières requêtes devraient répondre `200 OK` (les listes peuvent être vides). La dernière devrait répondre `404 Not Found` avec `PLAN_NOT_FOUND` si le plan `999` n'existe pas; cela confirme que la route Planner est atteinte.
 
-`http://localhost:8086/ws/partnerStore.wsdl`
+Le WSDL du Partner Store est disponible directement à `http://localhost:8086/ws/partnerStore.wsdl`.
 
-## API and integration contracts
+### Générer et relire un plan
 
-- [OpenAPI specifications](contracts/openapi/)
-- [gRPC Protocol Buffer definition](services/recommendation-service/src/main/proto/recommendation.proto)
-- [SOAP XSD contract](contracts/soap/partner-store.xsd)
-- [SOAP contract notes](contracts/soap/README-partner-store.md)
-- [Recommendation service configuration](docs/config/README.md)
-
-## Automated tests
-
-Automated tests are included in several service modules. To run a module's Maven tests, open a terminal in that module's directory and execute:
+Créez d'abord un profil et un produit à l'aide des exemples ci-dessous. Remplacez l'adresse e-mail par une valeur unique si vous rejouez la commande, puis notez les identifiants `id` retournés.
 
 ```bash
-mvn test
+curl -i -X POST http://localhost:8087/api/profiles \
+  -H 'Content-Type: application/json' \
+  -d '{"fullName":"Demo User","email":"demo-user@example.com","stylePreference":"elegant","favoriteColors":"beige","budget":150}'
 ```
 
-## Repository structure
-
-```text
-.
-├── api-gateway/       # REST entry point
-├── contracts/         # OpenAPI and SOAP contracts
-├── docs/              # Configuration and integration notes
-├── frontend/          # React web application
-├── services/          # Backend microservices
-├── tests/             # Integration and gateway test resources
-└── docker-compose.yml # Local multi-service environment
+```bash
+curl -i -X POST http://localhost:8087/api/catalog/products \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Demo Hijab","description":"Produit de test","category":"HIJAB","brand":"Glow Demo","price":35,"currency":"TND","imageUrl":"https://example.com/hijab.jpg"}'
 ```
 
----
+Générez un plan en remplaçant `PROFILE_ID` par l'identifiant du profil retourné :
 
-*This project is intended for academic and demonstration purposes. Its services and integrations are developed as a collaborative team project.*
+```bash
+curl -i -X POST http://localhost:8087/api/v1/plans/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"profileId":PROFILE_ID,"occasion":"WEDDING","budget":150,"includeRoutine":true,"routineTypes":["MAKEUP","SKINCARE"]}'
+```
+
+Notez l'identifiant `id` du plan dans la réponse, puis relisez-le :
+
+```bash
+curl -i http://localhost:8087/api/v1/plans/PLAN_ID
+```
+
+Remplacez `PLAN_ID` par l'identifiant retourné. Une réponse `200 OK` confirme que le plan a été sauvegardé et peut être relu.
+
+Le stock de démonstration de l'ID produit `1` est une donnée de test, pas un inventaire réel. Les autres produits peuvent retourner une disponibilité `UNKNOWN` tant qu'ils ne sont pas enregistrés dans le Partner Store.
+
+### Logs et redémarrage
+
+Afficher les logs d'un service :
+
+```bash
+docker compose logs -f planner-service
+```
+
+Remplacez `planner-service` par le nom du service à diagnostiquer. Pour reconstruire et redémarrer un service après une modification de code :
+
+```bash
+docker compose up -d --build recommendation-service
+```
+
+Remplacez `recommendation-service` par le service concerné.
+
+### Arrêt
+
+Arrêter et supprimer les conteneurs sans supprimer les données persistées dans les volumes :
+
+```bash
+docker compose down
+```
+
+Supprimer également les volumes de bases de données (cela efface les données locales) :
+
+```bash
+docker compose down -v
+```
