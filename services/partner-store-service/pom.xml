@@ -27,8 +27,13 @@
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource>
+<<<<<<< HEAD
         <directory>${project.basedir}/../../contracts</directory>
         <includes><include>soap/partner-store.xsd</include></includes>
+=======
+        <directory>${project.basedir}/../../contracts/SOAP</directory>
+        <includes><include>partner-store.xsd</include></includes>
+>>>>>>> be64b1236b4ba526435975e8865b98af280a64a8
         <targetPath>contracts</targetPath>
       </resource>
     </resources>
