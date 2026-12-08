@@ -14,7 +14,7 @@ grpc:
 
 # Client REST vers le Catalog Service (etape 5)
 catalog:
-  url: ${CATALOG_URL:http://localhost:8081}
+  url: ${CATALOG_URL:http://localhost:8082}
   timeout-ms: ${CATALOG_TIMEOUT_MS:2000}
 
 management:

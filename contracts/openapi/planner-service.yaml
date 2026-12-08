@@ -13,9 +13,9 @@ info:
   contact:
     name: Amal - Look & Routine Planner
 servers:
-  - url: http://localhost:8080
+  - url: http://localhost:8087
     description: Via l'API Gateway
-  - url: http://planner-service:8080
+  - url: http://planner-service:8083
     description: DNS interne Docker Compose
 
 tags:
