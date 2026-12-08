@@ -1,0 +1,13 @@
+# Extrait a integrer dans le docker-compose.yml de la racine (Tasnime - S4-08).
+services:
+  recommendation-service:
+    build: ./services/recommendation-service
+    environment:
+      GRPC_PORT: ${RECOMMENDATION_GRPC_PORT:-9090}
+      CATALOG_URL: ${CATALOG_URL:-http://catalog-service:8080}
+      CATALOG_TIMEOUT_MS: ${CATALOG_TIMEOUT_MS:-2000}
+    ports:
+      - "9090:9090"          # utile seulement pour tester avec grpcurl / Postman
+    depends_on:
+      - catalog-service
+    # Le Planner appelle : recommendation-service:9090
