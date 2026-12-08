@@ -13,5 +13,6 @@ public record ProductRequest(
         @Size(max = 100) String brand,
         @NotNull @DecimalMin(value = "0.0", inclusive = false) BigDecimal price,
         @Size(min = 3, max = 3) String currency,
-        @Size(max = 1000) String imageUrl
+        @Size(max = 1000) String imageUrl,
+        @NotBlank @Size(max = 80) String partnerSlug
 ) {}
