@@ -16,7 +16,7 @@ COPY --from=build /app/target/*.jar app.jar
 # Valeurs par defaut, surchargees par docker-compose / .env
 ENV GRPC_PORT=9090 \
     HTTP_PORT=8080 \
-    CATALOG_URL=http://catalog-service:8080
+    CATALOG_URL=http://catalog-service:8082
 
 EXPOSE 9090 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
