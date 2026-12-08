@@ -1,16 +1,15 @@
 spring:
   datasource:
-    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5434/favorites_feedback_test}
-    username: ${TEST_DB_USERNAME:favorites_user}
-    password: ${TEST_DB_PASSWORD:favorites_password}
-    driver-class-name: org.postgresql.Driver
+    url: jdbc:h2:mem:favoritesfeedbacktest;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
 
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: create-drop
     show-sql: false
     open-in-view: false
 
   flyway:
-    enabled: true
-    locations: classpath:db/migration
+    enabled: false

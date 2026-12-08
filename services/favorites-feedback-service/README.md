@@ -1,21 +1,26 @@
-# favorites-feedback-service
+# Favorites & Feedback Service
 
-Projet Spring Boot 3.3.5 / Java 17 – Gestion des favoris et des avis/notes des utilisatrices.
+## Responsabilité
+Favoris, notes et avis personnels.
 
-## Démarrer localement
+| Élément | Valeur |
+|---|---|
+| Protocole et port | REST 8085 |
+| Stockage | favorites_db |
+| Nom Compose | `favorites-service` |
+
+## Contrat et opérations
+`/api/v1/favorites/users/{userId}`, `POST /api/v1/favorites`, `/api/v1/favorites/feedback`.
+
+## Dépendances et configuration
+PostgreSQL et JWT ; ID numérique du client.
+Les variables sont injectées par le Compose racine depuis `.env` ; aucun secret dans Git. Les routes publiques passent par Gateway. Voir [architecture](../../docs/architecture/API.md) et [contrats](../../contracts/openapi/README.md).
+
+## Lancement et tests
+Depuis la racine :
 ```bash
-mvn spring-boot:run
+docker compose up -d --build favorites-service
+docker compose logs --tail=80 favorites-service
+mvn -f services/favorites-feedback-service/pom.xml verify
 ```
-Port par défaut : `8083`.
-
-## Documentation API
-- Swagger UI : http://localhost:8083/swagger-ui.html
-- OpenAPI JSON : http://localhost:8083/v3/api-docs
-- H2 console : http://localhost:8083/h2-console
-
-## Docker
-```bash
-docker build -t favorites-feedback-service .
-docker run --rm -p 8083:8083 favorites-feedback-service
-```
-Les paramètres `SERVER_PORT`, `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` sont externalisables.
+Tests unitaires métier et recette CRUD Postman. Voir [Postman](../../tests/postman/README.md) et [gRPC](../../tests/postman/GRPC.md). Les tests d'écriture doivent utiliser des données isolées.
