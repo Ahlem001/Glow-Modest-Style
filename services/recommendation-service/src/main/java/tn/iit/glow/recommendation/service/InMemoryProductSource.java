@@ -8,6 +8,7 @@ import tn.iit.glow.recommendation.model.Product;
 /** Donnees de test (a remplacer par le Catalog). */
 @Component
 @Profile("in-memory-demo")
+@Profile("demo")
 public class InMemoryProductSource implements ProductSource {
 
     private final List<Product> products = List.of(

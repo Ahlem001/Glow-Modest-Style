@@ -29,8 +29,16 @@ grpc:
 
 # Client REST vers le Catalog Service (etape 5)
 catalog:
-  url: ${CATALOG_URL:http://localhost:8081}
+  url: ${CATALOG_URL:http://localhost:8082}
   timeout-ms: ${CATALOG_TIMEOUT_MS:2000}
+
+openai:
+  fashion:
+    enabled: ${OPENAI_FASHION_ENABLED:true}
+  api-key: ${OPENAI_API_KEY:}
+  model: ${OPENAI_MODEL:gpt-6-luna}
+  base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+  timeout-seconds: ${OPENAI_TIMEOUT_SECONDS:12}
 
 management:
   endpoints:
