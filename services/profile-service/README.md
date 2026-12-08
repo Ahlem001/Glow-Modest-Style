@@ -1,68 +1,26 @@
-# Profile Service – Amina
+# Profile Service
 
-Microservice REST chargé de gérer les profils des utilisatrices et leurs préférences (style, couleurs préférées et budget).
+## Responsabilité
+Gestion des profils, comptes et partenaires ; émission des JWT.
 
-- Responsable : Amina
-- Port : `8081`
-- Java : 17
-- Spring Boot : 3.3.5
-- Persistance : Spring Data JPA + PostgreSQL (base dédiée `profile_db`)
-- Documentation : Springdoc OpenAPI / Swagger UI
+| Élément | Valeur |
+|---|---|
+| Protocole et port | REST 8081 |
+| Stockage | profile_db |
+| Nom Compose | `profile-service` |
 
-## Lancement avec Docker Compose (Microservice + PostgreSQL)
+## Contrat et opérations
+`/api/auth/login`, `/api/auth/register`, `/api/auth/me`, `/api/profiles/{id}` ; accès public Gateway `/api/v1/auth/...`.
 
-Pour démarrer votre microservice avec sa base PostgreSQL dédiée en mode monoservice :
+## Dépendances et configuration
+PostgreSQL ; secret JWT et ADMIN_* ; bootstrap des trois partenaires.
+Les variables sont injectées par le Compose racine depuis `.env` ; aucun secret dans Git. Les routes publiques passent par Gateway. Voir [architecture](../../docs/architecture/API.md) et [contrats](../../contracts/openapi/README.md).
 
+## Lancement et tests
+Depuis la racine :
 ```bash
-docker compose up -d --build
+docker compose up -d --build profile-service
+docker compose logs --tail=80 profile-service
+mvn -f services/profile-service/pom.xml verify
 ```
-
-Pour arrêter les conteneurs :
-
-```bash
-docker compose down
-```
-
-## Lancement Docker unitaire
-
-```bash
-docker build -t glow-profile-service .
-```
-
-## Swagger
-
-- Swagger UI : http://localhost:8081/swagger-ui.html
-- OpenAPI JSON : http://localhost:8081/v3/api-docs
-- Console H2 : http://localhost:8081/h2-console
-
-## Endpoints REST
-
-| Méthode | Endpoint | Description |
-|---|---|---|
-| GET | `/api/profiles` | Liste tous les profils |
-| GET | `/api/profiles/{id}` | Consulte un profil |
-| POST | `/api/profiles` | Crée un profil |
-| PUT | `/api/profiles/{id}` | Modifie le profil et ses préférences |
-| DELETE | `/api/profiles/{id}` | Supprime un profil |
-
-## Exemple de création (POST)
-
-```json
-{
-  "fullName": "Amina Ben Ali",
-  "email": "amina@example.com",
-  "stylePreference": "Casual",
-  "favoriteColors": "Black, Beige",
-  "budget": 150.00
-}
-```
-
-Codes attendus : `201 Created` pour la création, `200 OK` pour les lectures et modifications, `204 No Content` pour la suppression, `400 Bad Request` pour les données invalides, `404 Not Found` si le profil n'existe pas et `409 Conflict` si l'adresse e-mail est déjà utilisée.
-
-## Tests automatisés
-
-```bash
-mvn test
-```
-
-Les tests couvrent la création/lecture, la modification des préférences, la suppression et le contrôle des e-mails en double.
+Tests de sécurité et d’intégration PostgreSQL (Testcontainers). Voir [Postman](../../tests/postman/README.md) et [gRPC](../../tests/postman/GRPC.md). Les tests d'écriture doivent utiliser des données isolées.

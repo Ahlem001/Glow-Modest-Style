@@ -13,3 +13,9 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.H2Dialect
 
+
+# Clé JWT réservée aux tests automatisés
+glow:
+  jwt:
+    secret: "profile-service-test-only-secret-32-characters-long"
+

@@ -43,6 +43,18 @@ public class Profile {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal budget;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getPasswordHash() { return passwordHash; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active = true;
+
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
@@ -75,6 +87,8 @@ public class Profile {
     public void setFavoriteColors(String favoriteColors) { this.favoriteColors = favoriteColors; }
     public BigDecimal getBudget() { return budget; }
     public void setBudget(BigDecimal budget) { this.budget = budget; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

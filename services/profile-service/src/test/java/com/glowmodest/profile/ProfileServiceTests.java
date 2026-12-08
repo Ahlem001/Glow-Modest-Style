@@ -20,6 +20,12 @@ class ProfileServiceTests {
     @Autowired
     private ProfileRepository profileRepository;
 
+    @Autowired
+    private com.glowmodest.auth.BackofficeService authService;
+
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
     @BeforeEach
     void cleanDatabase() {
         profileRepository.deleteAll();
@@ -63,6 +69,44 @@ class ProfileServiceTests {
 
         assertThatThrownBy(() -> profileService.create(profile("Another User", "AMINA@example.com")))
                 .isInstanceOf(DuplicateEmailException.class);
+    }
+
+    @Test
+    void disabledClientProfileCannotBeLoaded() {
+        Profile created = profileService.create(profile("Amina Ben Ali", "amina@example.com"));
+        created.setActive(false);
+        profileRepository.save(created);
+
+        assertThatThrownBy(() -> profileService.findById(created.getId()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void registersAndAuthenticatesClientWithPassword() {
+        var result = authService.registerClient(new com.glowmodest.auth.AuthDtos.ClientSignupRequest(
+                profile("Client Test", "client-auth@example.com"), "ClientTest2027!"));
+        assertThat(result.user().role()).isEqualTo("CLIENT");
+        assertThat(result.token()).isNotBlank();
+        Profile stored = profileRepository.findByEmailIgnoreCase("client-auth@example.com").orElseThrow();
+        assertThat(stored.getPasswordHash()).isNotEqualTo("ClientTest2027!");
+        assertThat(passwordEncoder.matches("ClientTest2027!", stored.getPasswordHash())).isTrue();
+        assertThat(authService.login(new com.glowmodest.auth.AuthDtos.LoginRequest(
+                "client-auth@example.com", "ClientTest2027!")).user().id()).isEqualTo(stored.getId());
+        assertThatThrownBy(() -> authService.login(new com.glowmodest.auth.AuthDtos.LoginRequest(
+                "client-auth@example.com", "incorrect")))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void oldClientRequiresAdminPasswordInitialization() {
+        Profile stored = profileService.create(profile("Ancien Client", "legacy-auth@example.com"));
+        assertThatThrownBy(() -> authService.login(new com.glowmodest.auth.AuthDtos.LoginRequest(
+                "legacy-auth@example.com", "ClientTest2027!")))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        authService.updateClient(stored.getId(), new com.glowmodest.auth.AuthDtos.ClientUserUpdateRequest(
+                stored.getFullName(), stored.getEmail(), "ClientTest2027!"));
+        assertThat(authService.login(new com.glowmodest.auth.AuthDtos.LoginRequest(
+                stored.getEmail(), "ClientTest2027!")).user().role()).isEqualTo("CLIENT");
     }
 
     private Profile profile(String name, String email) {
