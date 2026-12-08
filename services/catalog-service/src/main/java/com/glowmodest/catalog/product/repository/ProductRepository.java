@@ -34,6 +34,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             :maxPrice is null
             or p.price <= :maxPrice
         )
+        and (
+            cast(:partnerSlug as String) is null
+            or p.partnerSlug = cast(:partnerSlug as String)
+        )
         """)
     Page<Product> search(
             @Param("q") String q,
@@ -41,6 +45,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             @Param("brand") String brand,
             @Param("minPrice") BigDecimal minPrice,
             @Param("maxPrice") BigDecimal maxPrice,
+            @Param("partnerSlug") String partnerSlug,
             Pageable pageable
     );
 }

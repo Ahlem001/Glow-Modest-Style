@@ -23,6 +23,8 @@ public class Product {
     private String currency = "TND";
     @Column(name = "image_url", length = 1000)
     private String imageUrl;
+    @Column(name = "partner_slug", nullable = false, length = 80)
+    private String partnerSlug;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -44,5 +46,7 @@ public class Product {
     public void setCurrency(String currency) { this.currency = currency; }
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+    public String getPartnerSlug() { return partnerSlug; }
+    public void setPartnerSlug(String partnerSlug) { this.partnerSlug = partnerSlug; }
     public Instant getCreatedAt() { return createdAt; }
 }
