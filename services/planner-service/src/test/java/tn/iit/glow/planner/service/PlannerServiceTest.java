@@ -1,6 +1,7 @@
 package tn.iit.glow.planner.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.util.ReflectionTestUtils;
 import tn.iit.glow.planner.api.GeneratePlanRequest;
 import tn.iit.glow.planner.api.PlanResponse.Availability;
@@ -22,6 +24,8 @@ import tn.iit.glow.planner.client.ProfileClient;
 import tn.iit.glow.planner.client.ProfileResponse;
 import tn.iit.glow.planner.client.RecommendationClient;
 import tn.iit.glow.planner.client.UpstreamExceptions;
+import tn.iit.glow.planner.client.benefits.UserBenefitsClient;
+import tn.iit.glow.planner.client.benefits.UserBenefitsResponse;
 import tn.iit.glow.planner.client.partner.PartnerAvailability;
 import tn.iit.glow.planner.client.partner.PartnerStoreClient;
 import tn.iit.glow.planner.persistence.GeneratedPlan;
@@ -37,6 +41,24 @@ class PlannerServiceTest {
     private final PlannerService plannerService = new PlannerService(
             profileClient, catalogClient, recommendationClient, partnerStoreClient,
             planRepository, new ObjectMapper().findAndRegisterModules(), 3);
+
+    @Test
+    void rejectsExclusiveBeigeThemeWhenBadgeIsNotEarned() {
+        when(profileClient.getProfile(1L))
+                .thenReturn(new ProfileResponse(1L, "Test user", "elegant", "beige", BigDecimal.valueOf(200)));
+        UserBenefitsClient benefitsClient = org.mockito.Mockito.mock(UserBenefitsClient.class);
+        when(benefitsClient.getBenefits("profile-1")).thenReturn(new UserBenefitsResponse(
+                "profile-1", 80, List.of("Creative Stylist"), List.of("CREATIVE_STUDIO"),
+                "Membre Glow", 0, null));
+        PlannerService securedPlanner = new PlannerService(
+                profileClient, catalogClient, recommendationClient, partnerStoreClient,
+                planRepository, new ObjectMapper().findAndRegisterModules(), benefitsClient, 3);
+
+        assertThrows(ResponseStatusException.class, () -> securedPlanner.generate(new GeneratePlanRequest(
+                1L, Occasion.WEDDING, BigDecimal.valueOf(100), null, null, null, false, null,
+                "BEIGE_SIGNATURE")));
+        org.mockito.Mockito.verifyNoInteractions(catalogClient);
+    }
 
     @Test
     void generateUsesRankedCatalogProductsAndPersistsResponse() {
@@ -70,6 +92,44 @@ class PlannerServiceTest {
                 .map(item -> item.productId()).toList());
         assertEquals(new BigDecimal("70.00"), response.looks().get(0).totalPrice());
         verify(planRepository, org.mockito.Mockito.times(2)).save(any(GeneratedPlan.class));
+    }
+
+    @Test
+    void selectsCompleteLookClosestToBudgetEvenWhenItExceedsBudget() {
+        when(profileClient.getProfile(1L))
+                .thenReturn(new ProfileResponse(1L, "Test user", "elegant", "beige", BigDecimal.valueOf(200)));
+
+        CatalogProduct hijab = product(20L, "Hijab", "HIJAB", "90.00");
+        CatalogProduct top = product(21L, "Top", "TOP", "65.00");
+        CatalogProduct bottom = product(22L, "Bottom", "BOTTOM", "65.00");
+
+        when(catalogClient.findCandidates(null, BigDecimal.valueOf(200)))
+                .thenReturn(List.of(hijab, top, bottom));
+
+        when(recommendationClient.rank("elegant", List.of("beige"), Occasion.WEDDING, BigDecimal.valueOf(200)))
+                .thenReturn(List.of(
+                        recommendation("20", "Hijab", "HIJAB", 1, 0.9),
+                        recommendation("21", "Top", "TOP", 2, 0.8),
+                        recommendation("22", "Bottom", "BOTTOM", 3, 0.7)));
+
+        when(partnerStoreClient.checkAvailability(20L)).thenReturn(available());
+        when(partnerStoreClient.checkAvailability(21L)).thenReturn(available());
+        when(partnerStoreClient.checkAvailability(22L)).thenReturn(available());
+
+        when(planRepository.save(any(GeneratedPlan.class))).thenAnswer(invocation -> {
+            GeneratedPlan plan = invocation.getArgument(0);
+            ReflectionTestUtils.setField(plan, "id", 44L);
+            return plan;
+        });
+
+        var response = plannerService.generate(new GeneratePlanRequest(
+                1L, Occasion.WEDDING, BigDecimal.valueOf(200),
+                null, null, null, false, null));
+
+        assertEquals(new BigDecimal("220.00"), response.looks().get(0).totalPrice());
+        org.junit.jupiter.api.Assertions.assertFalse(response.looks().get(0).withinBudget());
+        assertEquals(List.of(20L, 21L, 22L), response.looks().get(0).items().stream()
+                .map(item -> item.productId()).toList());
     }
 
     @Test
