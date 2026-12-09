@@ -26,7 +26,8 @@ public class CatalogClient {
     }
 
     public List<CatalogProduct> findCandidates(List<ProductCategory> categories, BigDecimal budget) {
-        List<CatalogProduct> products = new ArrayList<>(search(null, budget));
+        // Le budget concerne la tenue complete, pas un article individuel.
+        List<CatalogProduct> products = new ArrayList<>(search(null, null));
         if (categories != null && !categories.isEmpty()) {
             products.removeIf(product -> product.category() == null
                     || categories.stream().noneMatch(category ->
@@ -44,8 +45,10 @@ public class CatalogClient {
                     .uri(uriBuilder -> {
                         var builder = uriBuilder.path("/api/v1/products")
                                 .queryParam("page", 0)
-                                .queryParam("size", 100)
-                                .queryParam("maxPrice", budget);
+                                .queryParam("size", 100);
+                        if (budget != null) {
+                            builder.queryParam("maxPrice", budget);
+                        }
                         if (category != null) {
                             builder.queryParam("category", category);
                         }

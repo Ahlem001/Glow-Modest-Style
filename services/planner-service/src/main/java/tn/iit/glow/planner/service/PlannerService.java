@@ -12,9 +12,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import tn.iit.glow.planner.api.GeneratePlanRequest;
 import tn.iit.glow.planner.api.PlanResponse;
 import tn.iit.glow.planner.api.PlanResponse.Availability;
@@ -29,6 +32,8 @@ import tn.iit.glow.planner.api.PlanTypes.ProductCategory;
 import tn.iit.glow.planner.api.PlanTypes.RoutineType;
 import tn.iit.glow.planner.client.CatalogClient;
 import tn.iit.glow.planner.client.CatalogProduct;
+import tn.iit.glow.planner.client.benefits.UserBenefitsClient;
+import tn.iit.glow.planner.client.benefits.UserBenefitsResponse;
 import tn.iit.glow.planner.client.ProfileClient;
 import tn.iit.glow.planner.client.ProfileResponse;
 import tn.iit.glow.planner.client.RecommendationClient;
@@ -50,8 +55,12 @@ public class PlannerService {
     private final PartnerStoreClient partnerStoreClient;
     private final GeneratedPlanRepository planRepository;
     private final ObjectMapper objectMapper;
+    private final UserBenefitsClient userBenefitsClient;
     private final int maxLookItems;
+    /** Dernière tenue par profil : permet de favoriser d'autres pièces au prochain clic. */
+    private final Map<Long, Set<Long>> lastGeneratedProductIds = new ConcurrentHashMap<>();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public PlannerService(
             ProfileClient profileClient,
             CatalogClient catalogClient,
@@ -59,6 +68,7 @@ public class PlannerService {
             PartnerStoreClient partnerStoreClient,
             GeneratedPlanRepository planRepository,
             ObjectMapper objectMapper,
+            UserBenefitsClient userBenefitsClient,
             @Value("${planner.generation.max-look-items:5}") int maxLookItems) {
         this.profileClient = profileClient;
         this.catalogClient = catalogClient;
@@ -66,16 +76,41 @@ public class PlannerService {
         this.partnerStoreClient = partnerStoreClient;
         this.planRepository = planRepository;
         this.objectMapper = objectMapper;
+        this.userBenefitsClient = userBenefitsClient;
         this.maxLookItems = maxLookItems;
+    }
+
+    /** Compatibility constructor used by existing unit tests and isolated Planner consumers. */
+    public PlannerService(
+            ProfileClient profileClient,
+            CatalogClient catalogClient,
+            RecommendationClient recommendationClient,
+            PartnerStoreClient partnerStoreClient,
+            GeneratedPlanRepository planRepository,
+            ObjectMapper objectMapper,
+            int maxLookItems) {
+        this(profileClient, catalogClient, recommendationClient, partnerStoreClient,
+                planRepository, objectMapper, null, maxLookItems);
     }
 
     @Transactional
     public PlanResponse generate(GeneratePlanRequest request) {
         ProfileResponse profile = profileClient.getProfile(request.profileId());
-        List<String> colors = resolveColors(request.preferredColors(), profile.favoriteColors());
+        List<String> colors = new ArrayList<>(resolveColors(request.preferredColors(), profile.favoriteColors()));
         String style = request.style() == null || request.style().isBlank()
                 ? profile.stylePreference()
                 : request.style().trim();
+        List<String> warnings = new ArrayList<>();
+        applyExclusiveMode(request, profile, colors, warnings);
+        if (request.exclusiveMode() != null && !request.exclusiveMode().isBlank()) {
+            style = switch (request.exclusiveMode().trim().toUpperCase(Locale.ROOT)) {
+                case "BEIGE_SIGNATURE" -> "Signature beige · Élégance";
+                case "CREATIVE_PASTEL" -> "Creative Stylist · Pastel layering";
+                case "CREATIVE_CONTRAST" -> "Creative Stylist · Contrastes";
+                case "CREATIVE_MIX" -> "Creative Stylist · Mix & Match";
+                default -> style;
+            };
+        }
 
         List<CatalogProduct> products = catalogClient.findCandidates(request.categories(), request.budget());
         Map<Long, CatalogProduct> productsById = new HashMap<>();
@@ -88,7 +123,6 @@ public class PlannerService {
             throw new NoCandidateProducts();
         }
 
-        List<String> warnings = new ArrayList<>();
         PlanStatus status = PlanStatus.COMPLETE;
         List<Recommendation> recommendations;
         try {
@@ -116,10 +150,15 @@ public class PlannerService {
             }
         }
 
-        List<Candidate> selected = selectLookItems(candidates, request.budget(), request.occasion());
+        Set<Long> previouslyUsed = lastGeneratedProductIds.getOrDefault(request.profileId(), Set.of());
+        List<Candidate> selected = selectLookItems(
+                candidates, request.budget(), request.occasion(), previouslyUsed);
         if (selected.isEmpty()) {
             throw new NoCandidateProducts();
         }
+        lastGeneratedProductIds.put(request.profileId(), selected.stream()
+                .map(candidate -> candidate.product().id())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()));
 
         List<LookItem> items = new ArrayList<>();
         BigDecimal totalPrice = BigDecimal.ZERO;
@@ -171,6 +210,53 @@ public class PlannerService {
         saved.setResponseJson(writeJson(response));
         planRepository.save(saved);
         return response;
+    }
+
+    private void applyExclusiveMode(
+            GeneratePlanRequest request, ProfileResponse profile, List<String> colors, List<String> warnings) {
+        String requestedMode = request.exclusiveMode();
+        if (requestedMode == null || requestedMode.isBlank()) return;
+        if (userBenefitsClient == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La vérification des badges n'est pas configurée.");
+        }
+        String mode = requestedMode.trim().toUpperCase(Locale.ROOT);
+        UserBenefitsResponse benefits = userBenefitsClient.getBenefits("profile-" + profile.id());
+        List<String> privileges = benefits.privileges() == null ? List.of() : benefits.privileges();
+        switch (mode) {
+            case "BEIGE_SIGNATURE" -> {
+                if (!privileges.contains("BEIGE_SIGNATURE_THEME")) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                            "Le thème Signature beige est réservé au badge Icône beige.");
+                }
+                colors.clear();
+                colors.addAll(List.of("Beige", "Neutres"));
+                warnings.add("Avantage activé : thème exclusif Signature beige.");
+            }
+            case "CREATIVE_PASTEL", "CREATIVE_CONTRAST", "CREATIVE_MIX" -> {
+                if (!privileges.contains("CREATIVE_STUDIO")) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                            "Le Studio créatif est réservé au badge Styliste créative.");
+                }
+                colors.clear();
+                switch (mode) {
+                    case "CREATIVE_PASTEL" -> {
+                        colors.add("Pastels");
+                        warnings.add("Avantage activé : modèle exclusif Pastel layering.");
+                    }
+                    case "CREATIVE_CONTRAST" -> {
+                        colors.add("Contrastes");
+                        warnings.add("Avantage activé : modèle exclusif Contrastes.");
+                    }
+                    default -> {
+                        colors.addAll(List.of("Neutres", "Pastels", "Contrastes"));
+                        warnings.add("Avantage activé : modèle exclusif Mix & Match.");
+                    }
+                }
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Mode exclusif inconnu : " + requestedMode);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -243,38 +329,221 @@ public class PlannerService {
      * Les produits sont parcourus selon l'affinite avec l'occasion puis le classement
      * du Recommendation Service ; le budget des pieces obligatoires restantes est reserve.
      */
-    private List<Candidate> selectLookItems(List<Candidate> candidates, BigDecimal budget, Occasion occasion) {
+
+    private List<Candidate> selectLookItems(
+            List<Candidate> candidates, BigDecimal budget, Occasion occasion, Set<Long> previouslyUsed) {
+
         List<Candidate> ordered = candidates.stream()
                 .filter(candidate -> slotOf(candidate) != null)
                 .sorted(Comparator.comparing(Candidate::alternative)
-                        .thenComparing(Comparator.comparingInt(
-                                (Candidate candidate) -> OccasionStyleRules.affinity(occasion, candidate.product()))
-                                .reversed())
+                        .thenComparing(candidate -> previouslyUsed.contains(candidate.product().id()))
+                        .thenComparing(Comparator.comparingInt((Candidate candidate) ->
+                                OccasionStyleRules.affinity(occasion, candidate.product())).reversed())
                         .thenComparingInt(Candidate::rank))
                 .toList();
+
+        List<Candidate> best = List.of();
+
+        // Comparer toutes les tenues complètes : hijab + haut + bas,
+        // ou hijab + robe/abaya.
+        for (List<String> requiredSlots : List.of(SEPARATES_OUTFIT, ONE_PIECE_OUTFIT)) {
+            List<Candidate> candidate = findBestCompleteLook(
+                    ordered, requiredSlots, budget, previouslyUsed);
+
+            if (isBetterSelection(candidate, best, budget, previouslyUsed)) {
+                best = candidate;
+            }
+        }
+
+        if (!best.isEmpty()) {
+            return best;
+        }
+
+        // Repli historique si aucune tenue complète n'est possible.
         Candidate firstGarment = ordered.stream()
                 .filter(candidate -> GARMENT_SLOTS.contains(slotOf(candidate)))
                 .findFirst()
                 .orElse(null);
+
         boolean onePieceFirst = firstGarment != null && ONE_PIECE.equals(slotOf(firstGarment));
+
         List<List<String>> outfits = onePieceFirst
                 ? List.of(ONE_PIECE_OUTFIT, SEPARATES_OUTFIT)
                 : List.of(SEPARATES_OUTFIT, ONE_PIECE_OUTFIT);
 
-        List<Candidate> best = List.of();
+        List<Candidate> partialBest = List.of();
         int bestRequired = -1;
+
         for (List<String> requiredSlots : outfits) {
             List<Candidate> look = composeLook(ordered, budget, requiredSlots);
-            int filledRequired = (int) look.stream().filter(item -> requiredSlots.contains(slotOf(item))).count();
-            if (filledRequired == requiredSlots.size()) {
-                return look;
-            }
+            int filledRequired = (int) look.stream()
+                    .filter(item -> requiredSlots.contains(slotOf(item)))
+                    .count();
+
             if (filledRequired > bestRequired) {
-                best = look;
+                partialBest = look;
                 bestRequired = filledRequired;
             }
         }
+
+        return partialBest;
+    }
+
+    private List<Candidate> findBestCompleteLook(
+            List<Candidate> ordered,
+            List<String> requiredSlots,
+            BigDecimal budget,
+            Set<Long> previouslyUsed) {
+
+        if (requiredSlots.size() > maxLookItems) {
+            return List.of();
+        }
+
+        List<List<Candidate>> choices = new ArrayList<>();
+
+        for (String slot : requiredSlots) {
+            List<Candidate> slotCandidates = ordered.stream()
+                    .filter(candidate -> slot.equals(slotOf(candidate)))
+                    .toList();
+
+            if (slotCandidates.isEmpty()) {
+                return List.of();
+            }
+
+            choices.add(slotCandidates);
+        }
+
+        return searchCompleteCombinations(
+                ordered, choices, 0, new ArrayList<>(), List.of(), budget, previouslyUsed);
+    }
+
+    private List<Candidate> searchCompleteCombinations(
+            List<Candidate> ordered,
+            List<List<Candidate>> choices,
+            int index,
+            List<Candidate> selected,
+            List<Candidate> bestSoFar,
+            BigDecimal budget,
+            Set<Long> previouslyUsed) {
+
+        if (index == choices.size()) {
+            List<Candidate> completed = addBestOptionalItems(ordered, selected, budget);
+
+            return isBetterSelection(completed, bestSoFar, budget, previouslyUsed)
+                    ? List.copyOf(completed)
+                    : bestSoFar;
+        }
+
+        List<Candidate> best = bestSoFar;
+
+        for (Candidate candidate : choices.get(index)) {
+            selected.add(candidate);
+
+            best = searchCompleteCombinations(
+                    ordered, choices, index + 1, selected, best, budget, previouslyUsed);
+
+            selected.remove(selected.size() - 1);
+        }
+
         return best;
+    }
+
+    private List<Candidate> addBestOptionalItems(
+            List<Candidate> ordered, List<Candidate> requiredItems, BigDecimal budget) {
+
+        List<Candidate> selected = new ArrayList<>(requiredItems);
+        Set<String> filled = new HashSet<>();
+
+        for (Candidate candidate : selected) {
+            filled.add(slotOf(candidate));
+        }
+
+        BigDecimal total = lookTotal(selected);
+
+        // Ajouter un complément uniquement s'il rapproche le total du budget.
+        for (String slot : OPTIONAL_SLOTS) {
+            if (selected.size() >= maxLookItems || filled.contains(slot)) {
+                break;
+            }
+
+            Candidate bestAddition = null;
+            BigDecimal bestGap = total.subtract(budget).abs();
+
+            for (Candidate candidate : ordered) {
+                if (!slot.equals(slotOf(candidate))) {
+                    continue;
+                }
+
+                BigDecimal proposedTotal = total.add(candidate.product().price());
+                BigDecimal proposedGap = proposedTotal.subtract(budget).abs();
+
+                if (proposedGap.compareTo(bestGap) < 0) {
+                    bestAddition = candidate;
+                    bestGap = proposedGap;
+                }
+            }
+
+            if (bestAddition != null) {
+                selected.add(bestAddition);
+                filled.add(slot);
+                total = total.add(bestAddition.product().price());
+            }
+        }
+
+        // Conserver l'ordre de priorité des recommandations dans la réponse API.
+        selected.sort(Comparator.comparingInt(candidate -> ordered.indexOf(candidate)));
+        return selected;
+    }
+
+    private BigDecimal lookTotal(List<Candidate> look) {
+        return look.stream()
+                .map(candidate -> candidate.product().price())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private boolean isBetterSelection(
+            List<Candidate> candidate,
+            List<Candidate> current,
+            BigDecimal budget,
+            Set<Long> previouslyUsed) {
+
+        if (candidate.isEmpty()) return false;
+        if (current.isEmpty()) return true;
+
+        BigDecimal candidateTotal = lookTotal(candidate);
+        BigDecimal currentTotal = lookTotal(current);
+
+        int gapComparison = candidateTotal.subtract(budget).abs()
+                .compareTo(currentTotal.subtract(budget).abs());
+
+        if (gapComparison != 0) {
+            return gapComparison < 0;
+        }
+
+        // En cas d'égalité, préférer le prix inférieur au budget.
+        boolean candidateOver = candidateTotal.compareTo(budget) > 0;
+        boolean currentOver = currentTotal.compareTo(budget) > 0;
+
+        if (candidateOver != currentOver) {
+            return !candidateOver;
+        }
+
+        long candidateReused = candidate.stream()
+                .filter(item -> previouslyUsed.contains(item.product().id()))
+                .count();
+
+        long currentReused = current.stream()
+                .filter(item -> previouslyUsed.contains(item.product().id()))
+                .count();
+
+        if (candidateReused != currentReused) {
+            return candidateReused < currentReused;
+        }
+
+        long candidateRank = candidate.stream().mapToLong(Candidate::rank).sum();
+        long currentRank = current.stream().mapToLong(Candidate::rank).sum();
+
+        return candidateRank < currentRank;
     }
 
     private List<Candidate> composeLook(List<Candidate> ordered, BigDecimal budget, List<String> requiredSlots) {

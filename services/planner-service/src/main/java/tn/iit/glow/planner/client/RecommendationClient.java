@@ -19,6 +19,15 @@ import tn.iit.glow.planner.client.UpstreamExceptions.Unavailable;
 
 @Component
 public class RecommendationClient {
+    private final io.github.resilience4j.retry.Retry retry = io.github.resilience4j.retry.Retry.of("recommendationService",
+        io.github.resilience4j.retry.RetryConfig.custom().maxAttempts(3)
+            .intervalFunction(io.github.resilience4j.core.IntervalFunction.ofExponentialBackoff(300L,2.0))
+            .retryOnException(e -> e instanceof StatusRuntimeException ex &&
+                (ex.getStatus().getCode()==Status.Code.UNAVAILABLE || ex.getStatus().getCode()==Status.Code.DEADLINE_EXCEEDED))
+            .build());
+    public RecommendationClient() {
+        retry.getEventPublisher().onRetry(event -> org.slf4j.LoggerFactory.getLogger(getClass()).warn("RECOMMENDATION_RETRY attempt={}",event.getNumberOfRetryAttempts()));
+    }
     @GrpcClient("recommendation")
     private RecommendationServiceGrpc.RecommendationServiceBlockingStub stub;
 
@@ -35,11 +44,11 @@ public class RecommendationClient {
                 .setStyle(style == null ? "" : style)
                 .addAllColors(colors)
                 .setOccasion(occasion.name())
-                .setMaxBudget(budget.doubleValue())
+                .setMaxBudget(0.0)
                 .build();
         try {
-            RankResponse response = stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
-                    .rankProducts(RankRequest.newBuilder().setCriteria(criteria).setLimit(limit).build());
+            RankResponse response = retry.executeSupplier(() -> stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                    .rankProducts(RankRequest.newBuilder().setCriteria(criteria).setLimit(limit).build()));
             return response.getRecommendationsList();
         } catch (StatusRuntimeException exception) {
             Status.Code code = exception.getStatus().getCode();

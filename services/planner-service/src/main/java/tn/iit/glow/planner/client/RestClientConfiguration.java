@@ -30,6 +30,16 @@ public class RestClientConfiguration {
         return create(builder, baseUrl, connectTimeout, readTimeout);
     }
 
+    @Bean
+    @Qualifier("benefitsRestClient")
+    RestClient benefitsRestClient(
+            RestClient.Builder builder,
+            @Value("${planner.clients.challenges.base-url}") String baseUrl,
+            @Value("${planner.clients.challenges.connect-timeout:2s}") Duration connectTimeout,
+            @Value("${planner.clients.challenges.read-timeout:3s}") Duration readTimeout) {
+        return create(builder, baseUrl, connectTimeout, readTimeout);
+    }
+
     private RestClient create(
             RestClient.Builder builder, String baseUrl, Duration connectTimeout, Duration readTimeout) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
