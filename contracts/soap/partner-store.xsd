@@ -18,4 +18,24 @@
             <xs:element name="message" type="xs:string"/>
         </xs:sequence></xs:complexType>
     </xs:element>
+    <xs:element name="GetProductStockRequest">
+        <xs:complexType><xs:sequence><xs:element name="productId" type="xs:string"/></xs:sequence></xs:complexType>
+    </xs:element>
+    <xs:element name="GetProductStockResponse">
+        <xs:complexType><xs:sequence>
+            <xs:element name="productId" type="xs:string"/>
+            <xs:element name="availableQuantity" type="xs:int"/>
+            <xs:element name="storeName" type="xs:string"/>
+            <xs:element name="inStock" type="xs:boolean"/>
+        </xs:sequence></xs:complexType>
+    </xs:element>
+    <!-- Détails métier des SOAP Faults (codes stables). -->
+    <xs:simpleType name="StockFaultCode">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="PRODUCT_NOT_FOUND"/>
+            <xs:enumeration value="INVALID_STOCK_REQUEST"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:element name="CheckAvailabilityFault" type="tns:StockFaultCode"/>
+    <xs:element name="GetProductStockFault" type="tns:StockFaultCode"/>
 </xs:schema>

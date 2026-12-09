@@ -1,12 +1,9 @@
-# Contrat SOAP Partner Store
+# Partner Store — SOAP 1.1 contract-first
+Le contrat de référence est `partner-store.xsd`, utilisé par Spring WS pour générer le WSDL à l'exécution (`http://localhost:8086/ws/partnerStore.wsdl`). `partner-store.wsdl` est un instantané statique mis à jour à partir du XSD; l'export dynamique doit être vérifié après lancement (`scripts/export-contracts.sh`).
+Les classes JAXB suivent les éléments du XSD. Deux opérations document/literal : `CheckAvailability(productId, requestedQuantity)` et `GetProductStock(productId)` (quantité et boutique d'un produit, données déjà publiques dans la première opération). Une référence inconnue ou une quantité invalide déclenche un SOAP Fault. Le Planner consomme CheckAvailability pour enrichir les propositions. Le dossier SOAP de [Postman](../../tests/postman/README.md) et `PartnerSoapIntegrationTest` vérifient le contrat et la gestion d'erreur.
 
-Le XSD officiel de l'operation `CheckAvailability` est `partner-store.xsd`.
+## Faults contractuels
+Le XSD déclare `CheckAvailabilityFault` et `GetProductStockFault`, de type `StockFaultCode` (`PRODUCT_NOT_FOUND` ou `INVALID_STOCK_REQUEST`). Spring WS génère les messages, `wsdl:fault` et `soap:fault` à partir du suffixe `Fault`. Le résolveur `StockSoapFaultResolver` ajoute le détail correspondant à l'opération dans les réponses SOAP Client Fault. Le WSDL statique est une mise à jour manuelle cohérente avec le XSD, à réexporter après démarrage. `PartnerWsdlContractTest` vérifie les déclarations générées ; `PartnerSoapIntegrationTest` vérifie les détails des erreurs. Compilation et exécution à confirmer localement.
 
-Le WSDL est publie automatiquement par Spring-WS apres le demarrage du service :
-`http://localhost:8086/ws/partnerStore.wsdl`
-
-Depuis un autre conteneur Docker :
-`http://partner-store-service:8086/ws/partnerStore.wsdl`
-
-Le WSDL est genere a partir du XSD par la configuration `WebServiceConfig`.
-Il n'est donc pas necessaire de maintenir une deuxieme copie WSDL dans ce dossier.
+### Validation statique et live
+Depuis la racine du projet : `python3 scripts/verify-soap-contract.py`, puis après démarrage `python3 scripts/verify-soap-contract.py --live`. Le contrôle vérifie les messages, les références QName, les portTypes, les bindings et les détails des deux Faults. Le test live est en lecture seule. Le script `scripts/export-contracts.sh` refuse un WSDL ne contenant pas les deux Faults contractuels.
