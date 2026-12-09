@@ -1,4 +1,5 @@
 package com.glowmodest.partnerstore.config;
+import com.glowmodest.partnerstore.exception.StockSoapFaultResolver;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -19,17 +20,22 @@ public class WebServiceConfig {
     servlet.setTransformWsdlLocations(true);
     return new ServletRegistrationBean<>(servlet, "/ws/*");
   }
+  @Bean
+  public StockSoapFaultResolver stockSoapFaultResolver() {
+    return new StockSoapFaultResolver();
+  }
   @Bean(name = "partnerStore")
   public DefaultWsdl11Definition partnerStoreWsdl(XsdSchema partnerStoreSchema) {
     DefaultWsdl11Definition wsdl = new DefaultWsdl11Definition();
     wsdl.setPortTypeName("PartnerStorePort");
     wsdl.setLocationUri("/ws");
     wsdl.setTargetNamespace("http://glowmodest.com/partner-store");
+    wsdl.setFaultSuffix("Fault");
     wsdl.setSchema(partnerStoreSchema);
     return wsdl;
   }
   @Bean
   public XsdSchema partnerStoreSchema() {
-    return new SimpleXsdSchema(new ClassPathResource("contracts/soap/partner-store.xsd"));
+    return new SimpleXsdSchema(new ClassPathResource("contracts/partner-store.xsd"));
   }
 }

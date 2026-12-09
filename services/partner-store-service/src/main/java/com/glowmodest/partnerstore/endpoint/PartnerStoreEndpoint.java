@@ -19,4 +19,13 @@ public class PartnerStoreEndpoint {
     response.setMessage(ok?"Requested quantity is available":"Insufficient stock");
     return response;
   }
+  @PayloadRoot(namespace=NS,localPart="GetProductStockRequest")
+  @ResponsePayload
+  public GetProductStockResponse getProductStock(@RequestPayload GetProductStockRequest request){
+    StockItem item=stockService.findStock(request.getProductId(),1);
+    GetProductStockResponse response=new GetProductStockResponse();
+    response.setProductId(item.getProductId()); response.setAvailableQuantity(item.getQuantity());
+    response.setStoreName(item.getStoreName()); response.setInStock(item.getQuantity()>0);
+    return response;
+  }
 }
