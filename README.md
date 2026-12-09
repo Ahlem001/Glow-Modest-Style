@@ -1,234 +1,138 @@
-<<<<<<< HEAD
-# Glow & Modest Style
+# Glow & Modest Style — Mini-projet SOA
 
-Plateforme de conseil beauté et mode modeste organisée en microservices.
+Application de mode modeste et beauté : catalogue partagé, partenaires, stocks, comptes clients, favoris et avis, recommandations et planification de looks, assistant, scanner beauté, défis à preuves photo et coupons, commandes et paiement simulé. React/Vite + Spring Boot, PostgreSQL, REST, SOAP et gRPC. 
 
-## Services inclus dans ce dépôt
+## Architecture
 
-| Microservice | Responsable | Port | Technologie |
-|---|---|---:|---|
-| API Gateway | Équipe | 8087 | Spring Cloud Gateway / WebFlux |
-| Catalog Service | Mariem Kallel | 8082 | Spring Boot REST, JPA, H2 |
-| Favorites & Feedback Service | Hadil Abdelkafi | 8083 | Spring Boot REST, JPA, H2 |
-
-Les autres routes déjà prévues dans l'API Gateway (Profile, Planner, Recommendation et Partner Store) sont conservées. Leurs services ne sont pas ajoutés par cette intégration.
-
-## Structure
-
-```text
-Glow-Modest-Style-main/
-├── api-gateway/
-├── services/
-│   ├── catalog-service/
-│   └── favorites-feedback-service/
-├── tests/
-│   └── gateway-mock/
-└── docker-compose.yml
+```mermaid
+flowchart LR
+  F[React / Nginx 3000] -->|HTTP| G[API Gateway 8087]
+  G -->|REST| P[Profile 8081]
+  G -->|REST| C[Catalog 8082]
+  G -->|REST| V[Favorites 8085]
+  G -->|REST| L[Planner 8083]
+  G -->|REST / SOAP| S[Partner Store 8086]
+  G -->|gRPC| A[Assistant 9091]
+  G -->|gRPC| B[Beauty Scanner 9093]
+  G -->|gRPC / REST| H[Glow Challenges 9094 / 8094]
+  L -->|REST| P
+  L -->|REST| C
+  L -->|gRPC| R[Recommendation 9090]
+  L -->|SOAP| S
+  L -->|REST| H
+  R -->|REST| C
+  R -->|HTTPS| O[OpenAI]
+  B -->|HTTPS| E[Open Beauty Facts]
+  Mobile[Expo mobile] -->|HTTP via Nginx| F
+  A -->|REST| C
+  S -->|REST| C
+  S -->|REST| H
+  H -->|REST| C
+  H -->|REST| P
+  H -->|HTTPS| M[Gemini]
+  A -->|HTTPS| M
+  P --> PD[(profile-db)]
+  C --> CD[(catalog-db)]
+  V --> VD[(favorites-db)]
+  L --> LD[(planner-db)]
+  S --> SD[(partner-store-db)]
+  H --> HD[(challenges-db)]
 ```
 
-## Lancement recommandé avec Docker Compose
+| Service | Choix du protocole et responsabilité | Stockage | Ports locaux |
+|---|---|---|---|
+| Profile | REST : comptes/profils/partenaires, CRUD web | PostgreSQL dédié | 8081 |
+| Catalog | REST : recherche paginée, produits/looks/routines/médias | PostgreSQL dédié | 8082 |
+| Favorites & Feedback | REST : favoris et avis | PostgreSQL dédié | 8085 |
+| Planner | REST : composition de plans; clients REST, SOAP et gRPC | PostgreSQL dédié | 8083 |
+| Partner Store | SOAP contract-first : interopérabilité des stocks; REST : commandes, coupons et paiement | PostgreSQL dédié | 8086 |
+| Recommendation | gRPC : classement unaire et streaming de résultats | Calcul sans état, source Catalog | 9090 (HTTP santé interne 8080) |
+| Assistant | gRPC : réponses unaires et streaming de texte | Calcul sans état; historique transmis par client | 9091 / 8091 |
+| Beauty Scanner | gRPC : analyse et streaming d'ingrédients, recherche Open Beauty Facts | Calcul sans état | 9093 / 8093 |
+| Glow Challenges | gRPC : progression, récompenses et leaderboard streaming; REST administratif | PostgreSQL dédié | 9094 / 8094 |
+| API Gateway | Entrée HTTP et adaptateurs gRPC/SOAP, routage | Sans état | 8087 |
+| Frontend | React servi par Nginx, même origine pour les API | Fichiers statiques | 3000 |
 
-À la racine du projet :
+REST est choisi pour les ressources web, SOAP pour un contrat partenaire explicite et gRPC pour les appels internes typés et les flux. Les trois services de calcul n'enregistrent pas de données métier durables: la source de vérité reste le catalogue/profil selon le cas. Six bases isolées; réseau Docker `glow-network`, découverte via DNS Compose. Les contrats `.proto` sont versionnés v1; les anciens numéros de champs restent stables.
 
-```bash
-docker compose up --build
-```
+## Installation et lancement
 
-Pour arrêter les conteneurs :
-=======
-# Glow-Modest-Style
-
-Application de gestion et de recommandations de tenues modestes, organisée en microservices.
-
-## Lancer les services avec Docker Compose
-
-Exécutez les commandes depuis la racine du projet, dans le dossier qui contient `docker-compose.yml`.
-
-### Démarrage
-
-Vérifier la configuration Docker Compose :
+Prérequis : Docker Engine et Docker Compose v2, Bash, Python 3, accès Internet pour construire les images. Sur un PC 8 Gio, fermer les applications lourdes et prévoir du swap ; ne pas arrêter les projets d'autres équipes. Maven/JDK compatible avec les POM et Node.js sont nécessaires pour les tests hors Docker ; Postman Desktop et grpcurl pour la recette.
 
 ```bash
-docker compose config --quiet
-```
-
-Construire les images et démarrer tous les services en arrière-plan :
-
-```bash
-docker compose up --build -d
-```
-
-Vérifier l'état des conteneurs :
-
-```bash
+bash scripts/init-env.sh
+# Facultatif : créer les comptes de démonstration sur une installation neuve
+bash scripts/prepare-demo-accounts.sh
+docker compose up -d --build --wait
 docker compose ps
 ```
 
-### Services et adresses locales
+`init-env.sh` génère des secrets locaux et ne remplace pas un `.env` existant. La commande Compose lance les 17 conteneurs après configuration initiale. Ne pas commiter `.env`. Renseigner seulement les clés autorisées dans `.env` :
 
-| Service | Type | Port local |
-|---|---|---:|
-| API Gateway | REST / proxy | `8087` |
-| Profile Service | REST | `8081` |
-| Catalog Service | REST | `8082` |
-| Planner Service | REST | `8083` |
-| Favorites Service | REST | `8085` |
-| Partner Store | SOAP | `8086` |
-| Recommendation Service | gRPC | `9090` |
+| Variable | Usage |
+|---|---|
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_CHALLENGES_MODEL` | Assistant et preuve photo de défis ; [Google AI Studio](https://aistudio.google.com/apikey) |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_TIMEOUT_SECONDS`, `OPENAI_FASHION_ENABLED` | Recommendation ; [OpenAI API keys](https://platform.openai.com/api-keys). Modèle conservé du projet, vérifier l'accès avec votre clé. Scoring Java en repli. |
+| `OPENBEAUTYFACTS_BASE_URL`, `OPENBEAUTYFACTS_TIMEOUT_MS` | Recherche publique de produits cosmétiques, sans clé |
+| `GLOW_JWT_SECRET`, `ADMIN_*`, `GLOW_SEED_*`, `*_DB_PASSWORD` | Authentification et PostgreSQL ; valeurs locales privées |
+| `GLOW_JAVA_TOOL_OPTIONS` | Limites JVM selon la machine |
 
-Pour les appels depuis l'ordinateur hôte, utilisez `http://localhost:<port>`. Entre conteneurs, Docker Compose utilise les noms des services, par exemple `http://catalog-service:8082`; n'utilisez pas `localhost` pour joindre un autre conteneur.
+Sans clés IA, le site et les scénarios déterministes restent utilisables ; assistant et recommandation ont un repli, les preuves de défi nécessitant Gemini peuvent être refusées. Aucun paiement réel dans le scénario de paiement virtuel. Les données métier initiales sont créées par les migrations/initialiseurs ; les données personnelles, commandes historiques et sauvegardes ne font pas partie du dépôt. Le catalogue initial comprend 178 produits et 136 références médias, sous réserve d'une installation initiale réussie.
 
-L'interface REST publique passe par le Gateway : `http://localhost:8087`.
+Sur installation existante, conserver le `.env`, le nom de projet Compose et les volumes. Sauvegarder avant migration. Ne jamais exécuter `docker compose down -v` sur une base à conserver. `scripts/adopt-existing-env.sh` aide à reprendre les paramètres des conteneurs existants ; lire son contenu avant exécution. Le bootstrap peut réinitialiser le compte ADMIN selon `.env` ; réserver l'environnement à un seul déploiement applicatif et protéger les identifiants. Les bases locales ne sont pas automatiquement partagées entre ordinateurs.
 
-### Vérifier le routage
+## Accès et documentation interactive
 
-Ces commandes vérifient que le Gateway répond et transmet les requêtes :
+- Site : http://localhost:3000 (client, admin, partenaire via `/connexion`).
+- **Swagger UI central : http://localhost:8087/swagger-ui.html**. Sélecteur : Gateway IA/challenges (OpenAPI live), Profile, Catalog, Planner, Favorites, Partner Store, Challenges (instantanés adaptés aux routes Gateway). Se connecter via Profile → `/api/v1/auth/login`, copier le JWT, puis Authorize et coller le token seul dans le schéma bearerAuth. Changer de token selon rôle. Les routes REST directes disposent également de leur Swagger UI et `/v3/api-docs`.
+- Contrats : [OpenAPI](contracts/openapi/README.md), [SOAP](contracts/soap/README-partner-store.md), `contracts/grpc/` (quatre `.proto` v1).
+- SOAP : http://localhost:8086/ws/partnerStore.wsdl ; deux opérations et Fault. Les ports directs sont uniquement pour les tests locaux.
 
-```bash
-curl -i http://localhost:8087/api/profiles
-curl -i http://localhost:8087/api/catalog/products
-curl -i http://localhost:8087/api/v1/plans/999
-```
+| REST | Swagger UI |
+|---|---|
+| Gateway | http://localhost:8087/swagger-ui.html |
+| Profile | http://localhost:8081/swagger-ui.html |
+| Catalog | http://localhost:8082/swagger-ui.html |
+| Planner | http://localhost:8083/swagger-ui.html |
+| Favorites | http://localhost:8085/swagger-ui.html |
+| Partner Store | http://localhost:8086/swagger-ui.html |
+| Challenges administratif | http://localhost:8094/swagger-ui.html |
 
-Les deux premières requêtes devraient répondre `200 OK` (les listes peuvent être vides). La dernière devrait répondre `404 Not Found` avec `PLAN_NOT_FOUND` si le plan `999` n'existe pas; cela confirme que la route Planner est atteinte.
-
-Le WSDL du Partner Store est disponible directement à `http://localhost:8086/ws/partnerStore.wsdl`.
-
-### Générer et relire un plan
-
-Créez d'abord un profil et un produit à l'aide des exemples ci-dessous. Remplacez l'adresse e-mail par une valeur unique si vous rejouez la commande, puis notez les identifiants `id` retournés.
-
-```bash
-curl -i -X POST http://localhost:8087/api/profiles \
-  -H 'Content-Type: application/json' \
-  -d '{"fullName":"Demo User","email":"demo-user@example.com","stylePreference":"elegant","favoriteColors":"beige","budget":150}'
-```
+Exemples :
 
 ```bash
-curl -i -X POST http://localhost:8087/api/catalog/products \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Demo Hijab","description":"Produit de test","category":"HIJAB","brand":"Glow Demo","price":35,"currency":"TND","imageUrl":"https://example.com/hijab.jpg"}'
+curl -fsS 'http://localhost:3000/api/v1/catalog/products?size=10'
+curl -fsS http://localhost:8087/v3/api-docs
+curl -fsS http://localhost:8086/ws/partnerStore.wsdl
+grpcurl -plaintext -max-time 30 -import-path contracts/grpc/recommendation/v1 -proto recommendation.proto -d '{"criteria":{"style":"casual","max_budget":200},"limit":3}' localhost:9090 glow.recommendation.v1.RecommendationService/RankProducts
 ```
 
-Générez un plan en remplaçant `PROFILE_ID` par l'identifiant du profil retourné :
+## Tests et résilience
 
-```bash
-curl -i -X POST http://localhost:8087/api/v1/plans/generate \
-  -H 'Content-Type: application/json' \
-  -d '{"profileId":PROFILE_ID,"occasion":"WEDDING","budget":150,"includeRoutine":true,"routineTypes":["MAKEUP","SKINCARE"]}'
-```
+- [Postman — collection REST/SOAP et environnement](tests/postman/README.md), [gRPC natif](tests/postman/GRPC.md). Importer les deux JSON, renseigner des comptes de test et exécuter les dossiers selon le guide. Les écritures requièrent un opt-in. Le test de panne simulée arrête uniquement Recommendation et démontre Planner `PARTIAL`, puis `COMPLETE` après reprise.
+- `bash scripts/run-tests.sh` : suites Maven, tests de navigation et build du frontend. Docker requis pour Testcontainers. `cd frontend && npm ci && npm run test:navigation` pour les tests de logique seuls.
+- `bash scripts/verify-soa-import.sh` : contrôle des produits, références médias et stocks.
+- `bash scripts/export-contracts.sh` : réexporte les sept OpenAPI live et le WSDL, reconstruit les documents du sélecteur Swagger. Après export, reconstruire Gateway pour mettre à jour les instantanés embarqués : `docker compose up -d --build api-gateway` (peut démarrer des dépendances).
+- [JWT, Pact, Testcontainers](docs/BONUS.md) ; aucun autre bonus revendiqué.
 
-Notez l'identifiant `id` du plan dans la réponse, puis relisez-le :
+Actuator, logs stdout/stderr, DNS Docker, délais HTTP et deadlines gRPC, retry/backoff et repli du Planner sont mis en œuvre. Les services de calcul ne possèdent pas de stockage persistant propre ; les six domaines persistants ont une base dédiée. L'API Gateway et le réseau Compose sont les frontières d'accès ; ne pas publier les ports internes en production. HTTPS et gestion de secrets de production à configurer avant livraison réelle.
 
-```bash
-curl -i http://localhost:8087/api/v1/plans/PLAN_ID
-```
+## Mobile
 
-Remplacez `PLAN_ID` par l'identifiant retourné. Une réponse `200 OK` confirme que le plan a été sauvegardé et peut être relu.
+Le dossier [mobile/](mobile/README.md) contient Expo/React Native. Il utilise le même backend par Nginx/Gateway, sur port 3000, sans clé API côté mobile. Lancer séparément avec Expo Go compatible. Le mobile est complémentaire, pas un conteneur supplémentaire. Les preuves photo de challenges restent dans la version web ; le scanner et la pagination mobile nécessitent une recette sur appareil.
 
-Le stock de démonstration de l'ID produit `1` est une donnée de test, pas un inventaire réel. Les autres produits peuvent retourner une disponibilité `UNKNOWN` tant qu'ils ne sont pas enregistrés dans le Partner Store.
+## Dépannage
 
-### Logs et redémarrage
+- `docker compose config --quiet` : vérifier les variables requises sans imprimer les secrets. `docker compose ps -a` et `docker compose logs --tail=100 profile-service` : identifier la dépendance ou le service en erreur.
+- Sur un poste peu doté, `COMPOSE_PARALLEL_LIMIT=1 docker compose build`, puis `docker compose up -d --no-build --wait --wait-timeout 300`. Vérifier RAM/swap avec `free -h` et `docker stats --no-stream`.
+- Images : vérifier `imageUrl`, HTTP et type MIME réel, même version des ressources statiques pour chaque poste. Les téléversements Catalog et preuves photo sont persistés en base.
+- JWT : 401 = token absent/invalide/expiré ; 403 = rôle ou propriétaire interdit. Renouveler la connexion. Les identifiants n'appartiennent pas au dépôt.
+- IA : vérifier l'accès au modèle et les quotas, consulter les logs des services sans partager les secrets. Un repli ne prouve pas l'accès au fournisseur.
 
-Afficher les logs d'un service :
+## Livrables et contributions
 
-```bash
-docker compose logs -f planner-service
-```
+`services/`, `api-gateway/`, `frontend/`, `mobile/`, `contracts/`, `tests/`, `scripts/`, `docs/`. Voir [état de validation](docs/ETAT_VALIDATION.md) et [routes](docs/architecture/API.md). Le rapport et la soutenance sont des livrables séparés. Dans le dépôt Git unique, chaque membre conserve ses propres commits et l'enseignante doit avoir accès ; ne pas écraser l'historique par un import unique.
 
-Remplacez `planner-service` par le nom du service à diagnostiquer. Pour reconstruire et redémarrer un service après une modification de code :
+## Contrôle obligatoire du SOAP Fault
 
-```bash
-docker compose up -d --build recommendation-service
-```
-
-Remplacez `recommendation-service` par le service concerné.
-
-### Arrêt
-
-Arrêter et supprimer les conteneurs sans supprimer les données persistées dans les volumes :
->>>>>>> be64b1236b4ba526435975e8865b98af280a64a8
-
-```bash
-docker compose down
-```
-
-<<<<<<< HEAD
-Pour arrêter et supprimer également les volumes H2 (donc les données persistées) :
-=======
-Supprimer également les volumes de bases de données (cela efface les données locales) :
->>>>>>> be64b1236b4ba526435975e8865b98af280a64a8
-
-```bash
-docker compose down -v
-```
-<<<<<<< HEAD
-
-## Lancement séparé avec Maven
-
-Démarrer chaque composant dans un terminal séparé :
-
-```bash
-cd services/catalog-service
-mvn spring-boot:run
-```
-
-```bash
-cd services/favorites-feedback-service
-mvn spring-boot:run
-```
-
-```bash
-cd api-gateway
-./mvnw spring-boot:run
-```
-
-Sous Windows, utiliser `mvnw.cmd spring-boot:run` dans le dossier `api-gateway`.
-
-## Documentation Swagger
-
-- Catalog Service : http://localhost:8082/swagger-ui.html
-- Favorites & Feedback : http://localhost:8083/swagger-ui.html
-
-## Tester directement les services
-
-### Catalog – Mariem
-
-- `GET http://localhost:8082/api/v1/products`
-- `GET http://localhost:8082/api/v1/products/1`
-- `GET http://localhost:8082/api/v1/products/search?category=Hijab&minPrice=10&maxPrice=50`
-- `POST http://localhost:8082/api/v1/products`
-- `PUT http://localhost:8082/api/v1/products/1`
-- `DELETE http://localhost:8082/api/v1/products/1`
-
-### Favorites & Feedback – Hadil
-
-- `GET http://localhost:8083/api/v1/favorites/users/10`
-- `POST http://localhost:8083/api/v1/favorites`
-- `DELETE http://localhost:8083/api/v1/favorites/users/10/products/25`
-- `GET http://localhost:8083/api/v1/favorites/products/25/feedback`
-- `GET http://localhost:8083/api/v1/favorites/users/10/feedback`
-- `POST http://localhost:8083/api/v1/favorites/feedback`
-- `PUT http://localhost:8083/api/v1/favorites/feedback/1`
-- `DELETE http://localhost:8083/api/v1/favorites/feedback/1`
-
-## Passer par l'API Gateway
-
-Les routes publiques existantes sont conservées ; la Gateway réécrit les préfixes vers les chemins REST versionnés des deux vrais services :
-
-- Catalog : `http://localhost:8087/api/catalog` → `/api/v1/products`
-- Favorites & Feedback : `http://localhost:8087/api/favorites/...` → `/api/v1/favorites/...`
-
-Les URLs des services derrière la Gateway sont configurables par variables d'environnement. Docker Compose utilise les noms DNS des conteneurs (`catalog-service` et `favorites-feedback-service`).
-
-## Données et tests
-
-Chaque service possède sa propre base H2. En lancement Docker, les bases sont persistées dans les volumes `catalog_data` et `favorites_data`. Les tests automatisés se lancent dans chaque dossier de service avec `mvn test`.
-
-Les scripts `tests/gateway-mock/` restent présents pour tester la Gateway avec des mocks. Ne lance pas les mocks Catalog/Favorites en même temps que les vrais services : ils utilisent les mêmes ports 8082 et 8083.
-
-## Versions
-
-Les deux services métier sont alignés sur Spring Boot 3.3.5 et Java 17, conformément aux exigences techniques du sujet. L'API Gateway conserve les versions Maven déjà présentes dans le projet initial.
-=======
->>>>>>> be64b1236b4ba526435975e8865b98af280a64a8
+`python3 scripts/verify-soap-contract.py` vérifie les deux Faults dans le WSDL livré. Après démarrage, `python3 scripts/verify-soap-contract.py --live` contrôle le WSDL généré et deux réponses SOAP Client Fault HTTP 500 (produit absent et quantité invalide), sans écriture en base. Le script d'export refuse un WSDL qui ne déclare pas ces Faults. Voir `contracts/soap/README-partner-store.md`.
