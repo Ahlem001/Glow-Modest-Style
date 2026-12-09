@@ -31,3 +31,53 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Secrets & frontend ###
+.env
+node_modules/
+frontend/dist/
+
+# Secrets and local artifacts
+.env.*
+!.env.example
+*.bak
+*.bak-*
+*.log
+*.sql.dump
+*.dump
+*.backup
+**/__pycache__/
+**/node_modules/
+**/dist/
+**/target/
+.coverage
+
+/tests/pact/pacts/*
+!/tests/pact/pacts/PartnerStore-Catalog.json
+/tests/pact/logs/
+/tests/pact/.pact/
+
+# Local credentials, generated content and temporary copies
+**/.env
+**/.env.*
+!**/.env.example
+**/backups/
+**/.backup*/
+**/*.backup-*
+**/*.bak-*
+**/*.tmp
+**/*.dump
+**/.expo/
+**/node_modules/
+**/target/
+**/dist/
+**/core
+**/core.*
+**/postman-results/
+
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.mobileprovision
+**/web-build/
