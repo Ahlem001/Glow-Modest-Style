@@ -17,7 +17,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/planner_db}
     username: ${SPRING_DATASOURCE_USERNAME:planner}
-    password: ${SPRING_DATASOURCE_PASSWORD:planner}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:5}
@@ -50,6 +50,11 @@ planner:
       base-url: ${CATALOG_SERVICE_URL:http://localhost:8082}
       connect-timeout: ${REST_CONNECT_TIMEOUT:2s}
       read-timeout: ${REST_READ_TIMEOUT:3s}
+    # REST interne - Glow Challenges : vérification autoritaire des privilèges acquis
+    challenges:
+      base-url: ${GLOW_CHALLENGES_SERVICE_URL:http://localhost:8094}
+      connect-timeout: ${REST_CONNECT_TIMEOUT:2s}
+      read-timeout: ${REST_READ_TIMEOUT:3s}
     # REST - Favorites & Feedback Service (Hadil)
     favorites:
       base-url: ${FAVORITES_SERVICE_URL:http://localhost:8085}
@@ -80,34 +85,7 @@ grpc:
       address: static://${RECOMMENDATION_GRPC_HOST:localhost}:${RECOMMENDATION_GRPC_PORT:9090}
       negotiation-type: plaintext
 
-# ---------- Resilience4j (S3-10) : appels sortants du Planner ----------
-resilience4j:
-  circuitbreaker:
-    configs:
-      default:
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 10
-        minimum-number-of-calls: 5
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
-        permitted-number-of-calls-in-half-open-state: 3
-        register-health-indicator: true
-    instances:
-      profileService:     { base-config: default }
-      catalogService:     { base-config: default }
-      recommendationService: { base-config: default }
-      partnerStoreService:   { base-config: default }
-  retry:
-    instances:
-      catalogService:
-        max-attempts: 3
-        wait-duration: 500ms
-        enable-exponential-backoff: true
-        exponential-backoff-multiplier: 2
-  timelimiter:
-    instances:
-      recommendationService:
-        timeout-duration: ${RECOMMENDATION_GRPC_DEADLINE:3s}
+# Retry gRPC implemented directly in RecommendationClient; fallback in PlannerService.
 
 # ---------- OpenAPI / Swagger (springdoc) ----------
 springdoc:
@@ -121,15 +99,12 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,circuitbreakers
+        include: health,info,metrics
   endpoint:
     health:
       show-details: always
       probes:
         enabled: true
-  health:
-    circuitbreakers:
-      enabled: true
   info:
     env:
       enabled: true

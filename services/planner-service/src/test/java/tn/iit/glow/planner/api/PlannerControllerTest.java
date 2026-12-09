@@ -23,6 +23,8 @@ import tn.iit.glow.planner.api.PlanTypes.PlanStatus;
 import tn.iit.glow.planner.service.PlannerService;
 
 @WebMvcTest(PlannerController.class)
+@org.springframework.context.annotation.Import(tn.iit.glow.planner.JwtSecurityConfig.class)
+@org.springframework.test.context.TestPropertySource(properties="GLOW_JWT_SECRET=planner-test-only-secret-32-characters")
 class PlannerControllerTest {
     @Autowired
     private MockMvc mockMvc;
@@ -43,7 +45,7 @@ class PlannerControllerTest {
                 1L, Occasion.WEDDING, new BigDecimal("150.00"),
                 null, null, null, true, null);
 
-        mockMvc.perform(post("/api/v1/plans/generate")
+        mockMvc.perform(post("/api/v1/plans/generate").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("uid", 1)).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_CLIENT")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(request)))
                 .andExpect(status().isCreated())
@@ -60,7 +62,7 @@ class PlannerControllerTest {
                 1L, Occasion.WEDDING, BigDecimal.ZERO,
                 null, null, null, true, null);
 
-        mockMvc.perform(post("/api/v1/plans/generate")
+        mockMvc.perform(post("/api/v1/plans/generate").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("uid", 1)).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_CLIENT")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(request)))
                 .andExpect(status().isBadRequest())

@@ -14,10 +14,20 @@ import tn.iit.glow.planner.api.PlanTypes.RoutineType;
 public record GeneratePlanRequest(
         @NotNull @Positive Long profileId,
         @NotNull Occasion occasion,
-        @NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax("10000") BigDecimal budget,
+        @NotNull @DecimalMin(value = "150", inclusive = true) @DecimalMax("10000") BigDecimal budget,
         @Size(max = 50) String style,
         @Size(max = 10) List<@Size(max = 30) String> preferredColors,
         List<ProductCategory> categories,
         Boolean includeRoutine,
-        List<RoutineType> routineTypes) {
+        List<RoutineType> routineTypes,
+        @Size(max = 40) String exclusiveMode) {
+
+    /** Keeps existing Java callers source-compatible; exclusive features are opt-in. */
+    public GeneratePlanRequest(
+            Long profileId, Occasion occasion, BigDecimal budget, String style,
+            List<String> preferredColors, List<ProductCategory> categories,
+            Boolean includeRoutine, List<RoutineType> routineTypes) {
+        this(profileId, occasion, budget, style, preferredColors, categories,
+                includeRoutine, routineTypes, null);
+    }
 }

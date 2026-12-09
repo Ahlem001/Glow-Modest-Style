@@ -31,6 +31,8 @@ paths:
       description: |
         Recupere le profil, filtre le catalogue, fait classer les produits par
         Recommendation (gRPC) puis verifie le stock aupres du Partner Store (SOAP).
+        Les modes exclusifs sont verifies aupres de Glow Challenges et exigent
+        les badges correspondants (BEIGE_SIGNATURE / CREATIVE_*).
         Si un service non critique est indisponible, la generation retourne un
         resultat PARTIAL avec des warnings au lieu d'echouer.
       requestBody:
@@ -48,6 +50,7 @@ paths:
                   budget: 150.0
                   preferredColors: [beige, dusty pink]
                   style: elegant
+                  exclusiveMode: BEIGE_SIGNATURE
                   includeRoutine: true
                   routineTypes: [MAKEUP, SKINCARE]
       responses:
@@ -65,6 +68,12 @@ paths:
                 $ref: '#/components/schemas/PlanResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Badge requis non obtenu pour le mode exclusif demande
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Profil inexistant (Profile Service)
           content:
@@ -232,6 +241,14 @@ components:
           items:
             $ref: '#/components/schemas/RoutineType'
           example: [MAKEUP]
+        exclusiveMode:
+          type: string
+          nullable: true
+          enum: [BEIGE_SIGNATURE, CREATIVE_PASTEL, CREATIVE_CONTRAST, CREATIVE_MIX]
+          description: |
+            Optionnel. BEIGE_SIGNATURE exige le badge Beige Icon.
+            Les modes CREATIVE_* exigent le badge Creative Stylist.
+            Glow Challenges est la source de verite pour cette verification.
 
     Availability:
       type: object
