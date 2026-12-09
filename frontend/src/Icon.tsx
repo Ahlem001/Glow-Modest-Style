@@ -24,6 +24,13 @@ const paths: Record<string, React.ReactNode> = {
       <circle cx="12" cy="13" r="4" />
     </>
   ),
+  image: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <circle cx="8.5" cy="8.5" r="1.5" />
+      <path d="m21 15-5-5L5 21" />
+    </>
+  ),
   send: (
     <>
       <path d="m22 2-7 20-4-9-9-4Z" />
@@ -48,6 +55,12 @@ const paths: Record<string, React.ReactNode> = {
     <>
       <path d="M12 3v18M9 5H4v14h5m6-14h5v14h-5" />
       <path d="m6 9-2 3 2 3m12-6 2 3-2 3" />
+    </>
+  ),
+  contrast: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3a9 9 0 0 0 0 18Z" />
     </>
   ),
   trophy: (
@@ -201,6 +214,8 @@ const paths: Record<string, React.ReactNode> = {
       <path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1" />
     </>
   ),
+  edit: <><path d="m14 5 5 5M4 20l5-1 12-12-5-5L4 14Z" /></>,
+  logout: <><path d="M10 3H4v18h6m4-5 4-4-4-4m-6 4h10" /></>,
   plus: <path d="M12 4v16M4 12h16" />,
   hanger: (
     <>

@@ -1,29 +1,34 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Icon from "../Icon";
 import {
-  advanceChallenge,
-  canUnlockReward,
-  challengeBadges,
-  challengeRewards,
-  earnedChallengePoints,
-  joinChallenge as joinLocalChallenge,
-  unlockedBadgeIds,
-  weeklyChallenges,
+  challengeDiscountPercent,
   type Challenge,
-  type ChallengeProgress,
 } from "../services/glowChallengesService";
 import {
   getRewards,
   joinChallenge,
   listChallenges,
-  submitProgress,
+  listParticipationPhotos,
+  submitProgressWithPhotos,
+  type ParticipationPhoto,
   type RemoteChallenge,
 } from "../api/challenges";
-import { load, save } from "../lib/session";
+import { getUserBenefits, type PromoCoupon, type BasketCoupon } from "../api/benefits";
+import { partnerStoreNames, type Product } from "../data";
+import { fetchCatalog } from "../api/catalog";
 import { InfoNotice, FeatureHeading, LoadingState, StatusBadge } from "../components/SmartShared";
-import { Box, Button, Panel, Progress, Text } from "../components/glow-ui";
+import { Box, Button, Panel, Progress, Text, Textarea } from "../components/glow-ui";
 
 type ViewChallenge = Challenge & { progress: number; joined: boolean; completed: boolean };
+type DraftPhoto = { id: string; file: File; previewUrl: string };
+
+const MAX_PHOTOS = 3;
+function photoLimit(challenge: ViewChallenge | null) {
+  if (!challenge) return 0;
+  return Math.max(0, Math.min(challenge.id.startsWith("budget-look-") ? 1 : MAX_PHOTOS, challenge.goal - challenge.progress));
+}
+const MAX_PHOTO_SIZE = 8 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png"];
 
 /** Présentation française des défis hebdomadaires générés par le Glow Challenges Service. */
 const presentation: { prefix: string; title: string; description: string; unit: string; icon: string; accent: Challenge["accent"] }[] = [
@@ -84,100 +89,245 @@ function fromRemote(item: RemoteChallenge): ViewChallenge {
   };
 }
 
+function ProtectedPhoto({ photo }: { photo: ParticipationPhoto }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = "";
+    setUrl("");
+    const token = sessionStorage.getItem("glow-client-token");
+    if (!token || !photo.url.startsWith("/api/v1/challenges/")) return;
+    fetch(photo.url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+      .then(response => { if (!response.ok) throw new Error("Photo indisponible"); return response.blob(); })
+      .then(blob => { if (!controller.signal.aborted) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); } })
+      .catch(() => {});
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [photo.url]);
+  return url ? <a href={url} target="_blank" rel="noreferrer" title={photo.fileName}><img src={url} alt={`Preuve de participation : ${photo.fileName}`} loading="lazy" /></a> : null;
+}
+
 export default function GlowChallenges({ name, userId, active }: { name: string; userId: string; active: boolean }) {
   const [remote, setRemote] = useState<ViewChallenge[] | null>(null);
   const [remotePoints, setRemotePoints] = useState(0);
-  const [offline, setOffline] = useState(false);
+  const [basketCoupons, setBasketCoupons] = useState<BasketCoupon[]>([]);
+  const [promoCoupons, setPromoCoupons] = useState<PromoCoupon[]>([]);
+  const [couponError, setCouponError] = useState("");
+  const [remotePhotos, setRemotePhotos] = useState<Record<string, ParticipationPhoto[]>>({});
+  const [serviceError, setServiceError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
   const [pending, setPending] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ChallengeProgress[]>([]);
-  const [claimed, setClaimed] = useState<string[]>(() => load("claimed-rewards", []));
   const [notice, setNotice] = useState("");
+  const [participationChallenge, setParticipationChallenge] = useState<ViewChallenge | null>(null);
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
+  const [draftDescription, setDraftDescription] = useState("");
+  const [budgetProducts, setBudgetProducts] = useState<Product[]>([]);
+  const [budgetIds, setBudgetIds] = useState<number[]>([]);
+  const [budgetSearch, setBudgetSearch] = useState("");
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [draggingPhotos, setDraggingPhotos] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const draftPhotosRef = useRef<DraftPhoto[]>([]);
 
   const refresh = useCallback(async () => {
+    setIsLoading(true);
     try {
       const [items, rewards] = await Promise.all([listChallenges(userId), getRewards(userId)]);
       setRemote(items.map(fromRemote));
       setRemotePoints(rewards.totalPoints);
-      setOffline(false);
+      try {
+        const benefits = await getUserBenefits(userId);
+        setPromoCoupons(benefits.promoCoupons || []);
+        setBasketCoupons(benefits.basketCoupons || []);
+        setCouponError("");
+      } catch {
+        // Les défis restent visibles même si la récupération des coupons est momentanément indisponible.
+        setPromoCoupons([]); setBasketCoupons([]);
+        setCouponError("Les coupons ne sont pas accessibles pour le moment. Réessaie plus tard.");
+      }
+      const photosByChallenge: Record<string, ParticipationPhoto[]> = {};
+      await Promise.all(items.filter((item) => item.joined).map(async (item) => {
+        try {
+          photosByChallenge[item.challengeId] = await listParticipationPhotos(item.challengeId, userId);
+        } catch {
+          // L’indisponibilité de la galerie ne doit pas masquer les défis ni la progression.
+          photosByChallenge[item.challengeId] = [];
+        }
+      }));
+      setRemotePhotos(photosByChallenge);
+      setServiceError("");
     } catch {
-      setOffline(true);
-      setRemote((current) => current ?? []);
+      setRemote([]);
+      setRemotePoints(0);
+      setPromoCoupons([]);
+      setRemotePhotos({});
+      setBasketCoupons([]);
+      setCouponError("Les coupons sont temporairement indisponibles.");
+      setServiceError("Le service Glow Challenges est indisponible. Ta participation n'a pas été enregistrée. Vérifie les conteneurs glow-challenges-service, challenges-db et api-gateway.");
+    } finally {
+      setIsLoading(false);
     }
   }, [userId]);
   useEffect(() => {
     if (active) void refresh();
   }, [active, refresh]);
-  useEffect(() => save("claimed-rewards", claimed), [claimed]);
+  useEffect(() => {
+    draftPhotosRef.current = draftPhotos;
+  }, [draftPhotos]);
+  useEffect(
+    () => () => draftPhotosRef.current.forEach((photo) => URL.revokeObjectURL(photo.previewUrl)),
+    [],
+  );
 
-  const challenges: ViewChallenge[] = offline
-    ? weeklyChallenges.map((challenge) => {
-        const entry = progress.find((item) => item.challengeId === challenge.id);
-        return {
-          ...challenge,
-          progress: entry?.progress || 0,
-          joined: !!entry,
-          completed: !!entry?.completedAt,
-        };
-      })
-    : remote || [];
-  const points = offline ? earnedChallengePoints(progress) : remotePoints;
-  const badgeIds = unlockedBadgeIds(points);
+  const challenges: ViewChallenge[] = remote || [];
+  const points = remotePoints;
   const completed = challenges.filter((challenge) => challenge.completed).length;
-  const nextReward = challengeRewards.find((reward) => points < reward.points);
-  const activeBadge = [...challengeBadges].reverse().find((badge) => points >= badge.points);
+  const couponCount = basketCoupons.length + promoCoupons.length;
   const activity = useMemo(
     () => challenges.filter((challenge) => challenge.completed).map((challenge) => ({ challengeId: challenge.id, challenge })),
     [challenges],
   );
 
-  async function participate(challengeId: string) {
-    if (offline) {
-      setProgress((current) => joinLocalChallenge(current, challengeId));
-      setNotice("Défi ajouté à ta semaine.");
-      return;
-    }
-    setPending(challengeId);
-    try {
-      const result = await joinChallenge(challengeId, userId);
-      setNotice(result.success ? "Défi ajouté à ta semaine. À toi de jouer !" : result.message);
-      await refresh();
-    } catch {
-      setNotice("Ta participation n’a pas pu être enregistrée. Réessaie dans un instant.");
-    } finally {
-      setPending(null);
+  function clearDraftPhotos() {
+    draftPhotosRef.current.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
+    draftPhotosRef.current = [];
+    setDraftPhotos([]);
+  }
+
+  function openParticipation(challenge: ViewChallenge) {
+    clearDraftPhotos();
+    setDraftDescription("");
+    setFormError("");
+    setBudgetIds([]);
+    setBudgetSearch("");
+    setBudgetError("");
+    setParticipationChallenge(challenge);
+    if (challenge.id.startsWith("budget-look-")) {
+      setBudgetLoading(true);
+      setBudgetProducts([]);
+      void fetchCatalog().then(items => setBudgetProducts(items.filter(item =>
+        ["HIJAB", "CLOTHING", "TOP", "BOTTOM", "DRESS", "BAG", "ACCESSORY"].includes(item.code || ""))))
+        .catch(() => setBudgetError("Catalogue indisponible. Ferme le formulaire et réessaie."))
+        .finally(() => setBudgetLoading(false));
     }
   }
 
-  async function advance(challengeId: string) {
-    const challenge = challenges.find((item) => item.id === challengeId)!;
-    if (offline) {
-      const willComplete = challenge.progress + 1 >= challenge.goal;
-      setProgress((items) => advanceChallenge(items, challengeId));
-      setNotice(willComplete ? `Défi terminé : +${challenge.points} points.` : "Progression enregistrée.");
+  function closeParticipation() {
+    if (participationChallenge && pending === participationChallenge.id) return;
+    setParticipationChallenge(null);
+    clearDraftPhotos();
+    setDraftDescription("");
+    setFormError("");
+  }
+
+  function addPhotos(files: FileList | File[]) {
+    const incoming = Array.from(files);
+    if (!incoming.length) return;
+
+    const currentPhotos = draftPhotosRef.current;
+    const limit = photoLimit(participationChallenge);
+    const remaining = limit - currentPhotos.length;
+    if (remaining <= 0) {
+      setFormError(`Tu peux ajouter ${limit} photo(s) maximum pour les étapes restantes.`);
       return;
     }
-    setPending(challengeId);
+
+    const accepted: DraftPhoto[] = [];
+    let validationError = "";
+    for (const file of incoming) {
+      if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+        validationError = "Format non accepté. Utilise une image JPG ou PNG.";
+        continue;
+      }
+      if (file.size === 0 || file.size > MAX_PHOTO_SIZE) {
+        validationError = `${file.name} dépasse la taille maximale de 8 Mo.`;
+        continue;
+      }
+      if (accepted.length + currentPhotos.length >= limit) {
+        validationError = `Tu peux ajouter ${limit} photo(s) maximum pour les étapes restantes.`;
+        break;
+      }
+      accepted.push({
+        id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
+    }
+
+    if (accepted.length) {
+      const nextPhotos = [...currentPhotos, ...accepted];
+      draftPhotosRef.current = nextPhotos;
+      setDraftPhotos(nextPhotos);
+    }
+    setFormError(validationError);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  function removePhoto(photoId: string) {
+    const removed = draftPhotosRef.current.find((photo) => photo.id === photoId);
+    if (removed) URL.revokeObjectURL(removed.previewUrl);
+    const nextPhotos = draftPhotosRef.current.filter((photo) => photo.id !== photoId);
+    draftPhotosRef.current = nextPhotos;
+    setDraftPhotos(nextPhotos);
+  }
+
+  async function submitParticipation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!participationChallenge) return;
+    if (!draftPhotos.length) {
+      setFormError("Ajoute au moins une photo pour illustrer ta participation.");
+      return;
+    }
+
+    const challenge = participationChallenge;
+    if (draftPhotos.length > photoLimit(challenge)) { setFormError("Trop de photos pour les étapes restantes."); return; }
+    const isBudget = challenge.id.startsWith("budget-look-");
+    if (isBudget && (budgetIds.length === 0 || budgetIds.length > 6)) {
+      setFormError("Sélectionne de 1 à 6 articles du catalogue.");
+      return;
+    }
+    const proofNote = (isBudget ? `PRODUCT_IDS:${budgetIds.join(",")}\n` : "") + draftDescription.trim();
+    setPending(challenge.id);
+    setFormError("");
     try {
-      const result = await submitProgress(challengeId, userId);
+      if (!challenge.joined) {
+        const joined = await joinChallenge(challenge.id, userId);
+        if (!joined.success) {
+          setFormError(joined.message || "L'inscription au défi a échoué.");
+          return;
+        }
+        setParticipationChallenge({ ...challenge, joined: true });
+      }
+
+      const result = await submitProgressWithPhotos(
+        challenge.id,
+        userId,
+        proofNote,
+        draftPhotos.map((photo) => photo.file),
+      );
+      if (!result.success) {
+        setFormError(result.message || "Ta progression n'a pas pu être enregistrée.");
+        await refresh();
+        return;
+      }
+
       setNotice(
-        !result.success
-          ? result.message
-          : result.completed && result.pointsAwarded
-            ? `Défi terminé : +${result.pointsAwarded} points${result.badgeUnlocked ? ` et le badge « ${result.badgeUnlocked} »` : ""} !`
-            : "Progression enregistrée.",
+        result.completed && result.pointsAwarded
+          ? `Défi terminé : +${result.pointsAwarded} points de progression. Consulte tes coupons de réduction ci-dessous.`
+          : result.message || "Photo validée et progression mise à jour !",
       );
       await refresh();
-    } catch {
-      setNotice("Ta progression n’a pas pu être enregistrée. Réessaie dans un instant.");
+      window.dispatchEvent(new Event("glow:benefits-updated"));
+      setParticipationChallenge(null);
+      clearDraftPhotos();
+      setDraftDescription("");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Ta participation n’a pas pu être enregistrée. Vérifie ta connexion et réessaie.");
+      await refresh();
     } finally {
       setPending(null);
     }
-  }
-
-  function claimReward(rewardId: string) {
-    if (!canUnlockReward(points, rewardId)) return;
-    setClaimed((current) => (current.includes(rewardId) ? current : [...current, rewardId]));
-    setNotice("Avantage activé sur ton espace.");
   }
 
   return (
@@ -185,7 +335,7 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
       <FeatureHeading
         eyebrow="GLOW CHALLENGES · CETTE SEMAINE"
         title={name ? `À toi de jouer, ${name}` : "À toi de jouer"}
-        description="Relève des défis de style et de beauté, collectionne des badges et débloque des attentions virtuelles."
+        description="Relève des défis de style et de beauté pour obtenir des coupons de réduction. Les points suivent uniquement ta progression."
       >
         <StatusBadge tone="gold">
           <Icon name="trophy" size={14} />
@@ -193,11 +343,13 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
         </StatusBadge>
       </FeatureHeading>
 
-      {offline && (
-        <InfoNotice>
-          Le service des défis est momentanément injoignable : ta progression de la semaine est
-          conservée sur cet appareil le temps qu’il revienne.
-        </InfoNotice>
+      {serviceError && (
+        <Box className="challenge-service-error">
+          <InfoNotice>{serviceError}</InfoNotice>
+          <Button variant="outline" disabled={isLoading} onClick={() => void refresh()}>
+            {isLoading ? "Vérification…" : "Réessayer"}
+          </Button>
+        </Box>
       )}
 
       {notice && (
@@ -214,7 +366,7 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
         <Panel className="challenge-score-card">
           <Box
             className="challenge-score-ring"
-            style={{ "--score": `${Math.min(points, 180) / 1.8}%` } as React.CSSProperties}
+            style={{ "--score": `${challenges.length ? completed / challenges.length * 100 : 0}%` } as React.CSSProperties}
           >
             <Box>
               <Text as="strong">{points}</Text>
@@ -225,45 +377,17 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
             <Text as="span" className="smart-kicker">
               TON ÉLAN DE LA SEMAINE
             </Text>
-            <Text as="h2">{activeBadge ? activeBadge.title : "Ton aventure commence"}</Text>
+            <Text as="h2">{completed ? "Bravo pour ta progression !" : "Ton aventure commence"}</Text>
             <Text className="smart-muted">
               {completed} défi{completed > 1 ? "s" : ""} terminé{completed > 1 ? "s" : ""}
-              {nextReward
-                ? ` · encore ${nextReward.points - points} points avant ${nextReward.title}`
-                : " · toutes les récompenses sont accessibles"}
             </Text>
           </Box>
         </Panel>
-        <Panel className="challenge-badge-preview">
-          <Box className="smart-row spread">
-            <Box>
-              <Text as="span" className="smart-kicker">
-                MES BADGES
-              </Text>
-              <Text as="h2">
-                {badgeIds.length} / {challengeBadges.length} collectionnés
-              </Text>
-            </Box>
-            <Box className="challenge-badge-stack">
-              {challengeBadges.map((badge) => (
-                <Box
-                  key={badge.id}
-                  className={`challenge-mini-badge ${badgeIds.includes(badge.id) ? "unlocked" : ""}`}
-                  title={`${badge.title} · ${badge.points} points`}
-                >
-                  <Icon name={badge.icon} size={18} />
-                </Box>
-              ))}
-            </Box>
-          </Box>
-          <Progress
-            max={challengeBadges.length}
-            value={badgeIds.length}
-            aria-label="Progression des badges"
-          />
-          <Text className="smart-muted">
-            Chaque palier atteint ajoute automatiquement son badge à ta collection.
-          </Text>
+        <Panel className="challenge-coupon-preview">
+          <Text as="span" className="smart-kicker">MES COUPONS DE RÉDUCTION</Text>
+          <Text as="h2">{isLoading ? "Chargement des coupons…" : couponError ? "Coupons indisponibles" : `${couponCount} code${couponCount !== 1 ? "s" : ""} obtenu${couponCount !== 1 ? "s" : ""}`}</Text>
+          <Text>Termine un défi pour obtenir ton code personnel. Les points ne débloquent aucun autre avantage.</Text>
+          <Text className="smart-muted">Semaine en beige : 10 % · Un hijab, trois looks : 20 % · Petit budget : 30 %.</Text>
         </Panel>
       </Box>
 
@@ -274,19 +398,28 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
         <Text as="h2">Trois façons de révéler ton style</Text>
         <Text>Participe à ton rythme. Chaque étape accomplie fait avancer ton objectif.</Text>
       </Box>
-      {remote === null && !offline && <LoadingState message="Chargement des défis de la semaine…" />}
+      {isLoading && <LoadingState message="Chargement des défis de la semaine…" />}
 
+      {!isLoading && !serviceError && challenges.length === 0 && (
+        <Panel className="challenge-empty-state">
+          <Icon name="sparkles" size={24} />
+          <Text as="h3">Aucun défi actif pour le moment</Text>
+          <Text>Les prochains défis apparaîtront ici dès leur activation par le service.</Text>
+        </Panel>
+      )}
       <Box className="challenge-grid">
         {challenges.map((challenge) => {
           const isComplete = challenge.completed;
+          const discount = challengeDiscountPercent(challenge.id);
           const value = challenge.progress;
+          const photos = remotePhotos[challenge.id] || [];
           return (
             <Panel key={challenge.id} className={`challenge-card accent-${challenge.accent}`}>
               <Box className="challenge-card-top">
                 <Box className="smart-icon-tile">
                   <Icon name={challenge.icon} size={22} />
                 </Box>
-                <StatusBadge tone={challenge.accent}>+{challenge.points} points</StatusBadge>
+                <StatusBadge tone={challenge.accent}>{discount !== null ? `−${discount} %` : `+${challenge.points} points`}</StatusBadge>
               </Box>
               <Text as="span" className="smart-kicker">
                 {challenge.category}
@@ -304,12 +437,22 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
                 <Text as="span">{challenge.unit}</Text>
               </Box>
               <Progress max={challenge.goal} value={value} aria-label={challenge.title} />
+              {photos.length > 0 && (
+                <Box className="challenge-saved-photos">
+                  <Text as="strong">Mes photos ({photos.length})</Text>
+                  <Box className="challenge-saved-photo-grid">
+                    {photos.map((photo) => (
+                      <ProtectedPhoto key={photo.photoId} photo={photo} />
+                    ))}
+                  </Box>
+                </Box>
+              )}
               {!challenge.joined ? (
                 <Button
                   variant="primary"
                   className="full"
-                  disabled={pending === challenge.id}
-                  onClick={() => void participate(challenge.id)}
+                  disabled={pending === challenge.id || Boolean(serviceError) || isLoading}
+                  onClick={() => openParticipation(challenge)}
                 >
                   Participer au défi
                   <Icon name="arrow" size={14} />
@@ -323,8 +466,8 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
                 <Button
                   variant="outline"
                   className="full"
-                  disabled={pending === challenge.id}
-                  onClick={() => void advance(challenge.id)}
+                  disabled={pending === challenge.id || Boolean(serviceError) || isLoading}
+                  onClick={() => openParticipation(challenge)}
                 >
                   <Icon name="plus" size={14} />
                   Ajouter une progression
@@ -335,75 +478,60 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
         })}
       </Box>
 
-      <Box className="smart-section-heading challenge-reward-heading">
-        <Text as="span" className="smart-kicker">
-          LA BOUTIQUE DES ATTENTIONS
-        </Text>
-        <Text as="h2">Tes points ouvrent de nouveaux détails</Text>
-        <Text>Les points ne sont pas dépensés : atteindre un palier suffit pour l’activer.</Text>
-      </Box>
-
-      <Box className="challenge-reward-grid">
-        {challengeRewards.map((reward) => {
-          const unlocked = canUnlockReward(points, reward.id);
-          const isClaimed = claimed.includes(reward.id);
-          return (
-            <Panel key={reward.id} className={`challenge-reward ${unlocked ? "available" : ""}`}>
-              <Box className="challenge-reward-icon">
-                <Icon name={unlocked ? reward.icon : "lock"} size={23} />
+      <Box className="challenge-coupon-section">
+        <Box className="smart-section-heading">
+          <Text as="span" className="smart-kicker">TES RÉCOMPENSES</Text>
+          <Text as="h2">Mes coupons de réduction</Text>
+          <Text>Un défi terminé donne droit à un code personnel à saisir au paiement. Une utilisation par code panier, non cumulable.</Text>
+        </Box>
+        {isLoading ? <LoadingState message="Chargement des coupons…" /> : couponError ? <InfoNotice>{couponError}</InfoNotice> : basketCoupons.length === 0 && promoCoupons.length === 0 ? (
+          <Panel className="challenge-coupon-card"><Text>Termine un défi pour obtenir ton premier coupon de réduction.</Text></Panel>
+        ) : null}
+        <Box className="challenge-coupon-grid">
+          {basketCoupons.map(coupon => (
+            <Panel key={coupon.challengeId} className="challenge-coupon-card">
+              <Box className="challenge-coupon-heading">
+                <Icon name="gift" size={20} />
+                <Text as="strong">{presentation.find(item => coupon.challengeId.startsWith(item.prefix))?.title || coupon.challengeTitle}</Text>
+                <span>−{coupon.discountPercent} %</span>
               </Box>
-              <Box className="challenge-reward-copy">
-                <Text as="span" className="smart-kicker">
-                  {reward.kind}
-                </Text>
-                <Text as="h3">{reward.title}</Text>
-                <Text>{reward.description}</Text>
-              </Box>
-              <Box className="challenge-reward-action">
-                <Text as="strong">{reward.points} pts</Text>
-                <Button
-                  variant={unlocked ? "soft" : "plain"}
-                  disabled={!unlocked || isClaimed}
-                  onClick={() => claimReward(reward.id)}
-                >
-                  {isClaimed
-                    ? "Activé"
-                    : unlocked
-                      ? "Activer"
-                      : `${reward.points - points} pts restants`}
-                </Button>
-              </Box>
+              <Text as="strong" className="challenge-coupon-code">{coupon.couponCode}</Text>
+              <Text>Réduction sur le panier. Le paiement vérifie si le code est encore utilisable.</Text>
             </Panel>
-          );
-        })}
+          ))}
+        </Box>
       </Box>
-
-      <Box className="challenge-bottom-grid">
-        <Panel>
-          <Box className="smart-section-title">
-            <Box as="span">
-              <Icon name="trophy" size={17} />
-            </Box>
-            <Box>
-              <Text as="h2">Ma collection de badges</Text>
-              <Text>Une petite trace de chaque étape accomplie.</Text>
-            </Box>
+      {promoCoupons.length > 0 && (
+        <Box className="challenge-coupon-section">
+          <Box className="smart-section-heading">
+            <Text as="span" className="smart-kicker">
+              TES AVANTAGES PARTENAIRES
+            </Text>
+            <Text as="h2">Tes coupons par produit</Text>
+            <Text>Chaque coupon est lié à un produit précis. Il s’applique automatiquement à cet article dans le catalogue.</Text>
           </Box>
-          <Box className="challenge-badge-list">
-            {challengeBadges.map((badge) => {
-              const unlocked = badgeIds.includes(badge.id);
+          <Box className="challenge-coupon-grid">
+            {promoCoupons.map((coupon) => {
+              const partnerName = partnerStoreNames[coupon.partnerSlug] || coupon.partnerSlug.replace(/-/g, " ");
+              const expiry = new Date(coupon.expiresAt);
               return (
-                <Box key={badge.id} className={unlocked ? "unlocked" : ""}>
-                  <Box className="challenge-badge-medal">
-                    <Icon name={unlocked ? badge.icon : "lock"} size={21} />
+                <Panel key={coupon.couponId} className="challenge-coupon-card">
+                  <Box className="challenge-coupon-heading">
+                    <Icon name="gift" size={20} />
+                    <Text as="strong">Coupon produit obtenu</Text>
+                    <span>−{coupon.discountPercent} %</span>
                   </Box>
-                  <Text as="strong">{badge.title}</Text>
-                  <Text as="span">{unlocked ? "Collectionné" : `${badge.points} points`}</Text>
-                </Box>
+                  <Text as="strong" className="challenge-coupon-code">{coupon.couponCode}</Text>
+                  <Text>−{coupon.discountPercent} % sur une unité de « {coupon.productName} » · {partnerName}</Text>
+                  <Text className="challenge-coupon-expiry">Valable jusqu’au {Number.isNaN(expiry.getTime()) ? "expiration indiquée dans ton compte" : expiry.toLocaleDateString("fr-FR")}</Text>
+                </Panel>
               );
             })}
           </Box>
-        </Panel>
+        </Box>
+      )}
+
+      <Box className="challenge-coupon-section">
         <Panel>
           <Box className="smart-section-title">
             <Box as="span">
@@ -437,6 +565,171 @@ export default function GlowChallenges({ name, userId, active }: { name: string;
           )}
         </Panel>
       </Box>
+
+      {participationChallenge && (
+        <Box
+          className="smart-modal-overlay challenge-modal-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeParticipation();
+          }}
+        >
+          <Box
+            as="form"
+            className="smart-dialog challenge-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="challenge-participation-title"
+            onSubmit={submitParticipation}
+          >
+            <Button
+              variant="plain"
+              className="smart-dialog-close smart-icon-button"
+              onClick={closeParticipation}
+              aria-label="Fermer le formulaire"
+              disabled={pending === participationChallenge.id}
+            >
+              <Icon name="close" size={20} />
+            </Button>
+            <Text as="span" className="smart-kicker">
+              GLOW CHALLENGES · TA PARTICIPATION
+            </Text>
+            <Text as="h2" id="challenge-participation-title">
+              {participationChallenge.joined ? "Ajouter une progression" : "Relève le défi !"}
+            </Text>
+            <Text className="challenge-dialog-intro">
+              {participationChallenge.title} — ajoute une photo d’une tenue complète pour chaque étape. Gemini vérifiera les conditions du défi.
+            </Text>
+
+            <Box
+              className={`challenge-upload-zone ${draggingPhotos ? "is-dragging" : ""}`}
+              onDragOver={(event: DragEvent<HTMLDivElement>) => {
+                event.preventDefault();
+                setDraggingPhotos(true);
+              }}
+              onDragLeave={(event: DragEvent<HTMLDivElement>) => {
+                if (event.currentTarget === event.target) setDraggingPhotos(false);
+              }}
+              onDrop={(event: DragEvent<HTMLDivElement>) => {
+                event.preventDefault();
+                setDraggingPhotos(false);
+                addPhotos(event.dataTransfer.files);
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                id="challenge-photo-input"
+                className="challenge-file-input"
+                type="file"
+                multiple={photoLimit(participationChallenge) > 1}
+                accept="image/jpeg,image/png"
+                onChange={(event) => addPhotos(event.currentTarget.files || [])}
+              />
+              <label htmlFor="challenge-photo-input" className="challenge-upload-label">
+                <span className="challenge-upload-icon">
+                  <Icon name="camera" size={25} />
+                </span>
+                <strong>Ajoute tes photos</strong>
+                <span>Glisse tes images ici ou parcours tes fichiers</span>
+                <small>JPG ou PNG · 8 Mo par photo · {photoLimit(participationChallenge)} photo(s) maximum</small>
+              </label>
+            </Box>
+
+            {draftPhotos.length > 0 && (
+              <Box className="challenge-photo-section">
+                <Box className="smart-row spread">
+                  <Text as="strong">Tes photos ({draftPhotos.length}/{photoLimit(participationChallenge)})</Text>
+                  <Button variant="plain" onClick={clearDraftPhotos}>
+                    Tout retirer
+                  </Button>
+                </Box>
+                <Box className="challenge-photo-grid">
+                  {draftPhotos.map((photo) => (
+                    <Box key={photo.id} className="challenge-photo-card">
+                      <img src={photo.previewUrl} alt={`Aperçu de ${photo.file.name}`} />
+                      <Text as="span" title={photo.file.name}>
+                        {photo.file.name}
+                      </Text>
+                      <Button
+                        variant="plain"
+                        aria-label={`Retirer ${photo.file.name}`}
+                        onClick={() => removePhoto(photo.id)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </Button>
+                    </Box>
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {participationChallenge.id.startsWith("budget-look-") && (
+              <Box className="challenge-description-field">
+                <Text as="strong">Articles de ton look (1 à 6)</Text>
+                <Text>Les prix sont vérifiés avec le catalogue et ton budget de profil.</Text>
+                <input type="search" aria-label="Rechercher un article" placeholder="Rechercher un article…" value={budgetSearch} onChange={e => setBudgetSearch(e.currentTarget.value)} />
+                {budgetLoading && <Text>Chargement du catalogue…</Text>}
+                {budgetError && <Text>{budgetError}</Text>}
+                <div style={{maxHeight: 220, overflowY: "auto", display: "grid", gap: 8}}>
+                  {budgetProducts.filter(p => p.name.toLowerCase().includes(budgetSearch.toLowerCase()) || budgetIds.includes(p.id)).map(p => (
+                    <label key={p.id} style={{display: "flex", alignItems: "center", gap: 8}}>
+                      <input type="checkbox" checked={budgetIds.includes(p.id)} disabled={pending === participationChallenge.id || (budgetIds.length >= 6 && !budgetIds.includes(p.id))}
+                        onChange={e => setBudgetIds(ids => e.target.checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/>
+                      <span>{p.name} — {p.price.toFixed(2)} DT</span>
+                    </label>
+                  ))}
+                </div>
+                <Text>{budgetIds.length}/6 articles · Total indicatif : {budgetProducts.filter(p => budgetIds.includes(p.id)).reduce((sum,p) => sum+p.price,0).toFixed(2)} DT</Text>
+              </Box>
+            )}
+            <Box className="challenge-description-field">
+              <Text as="label" htmlFor="challenge-participation-description">
+                Raconte-nous ta participation <span>(facultatif)</span>
+              </Text>
+              <Textarea
+                id="challenge-participation-description"
+                rows={3}
+                maxLength={500}
+                value={draftDescription}
+                onChange={(event) => setDraftDescription(event.currentTarget.value)}
+                placeholder="Décris ton look, les pièces choisies ou ton inspiration…"
+              />
+              <Text as="small">{draftDescription.length}/500 caractères</Text>
+            </Box>
+
+            <Box className="challenge-upload-disclaimer" role="note">
+              <Icon name="info" size={16} />
+              <Text>
+                Tes photos seront transmises à Google Gemini pour analyse. La progression du lot est enregistrée uniquement si toutes les photos sont acceptées. Les photos déjà validées pourront être comparées lors des prochaines étapes. Évite les informations personnelles sur les images.
+              </Text>
+            </Box>
+
+            {formError && (
+              <Box className="challenge-form-error" role="alert">
+                <Icon name="info" size={15} />
+                <Text>{formError}</Text>
+              </Box>
+            )}
+
+            <Box className="challenge-dialog-actions">
+              <Button
+                variant="outline"
+                onClick={closeParticipation}
+                disabled={pending === participationChallenge.id}
+              >
+                Annuler
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={pending === participationChallenge.id || draftPhotos.length === 0}
+              >
+                {pending === participationChallenge.id ? "Analyse Gemini en cours…" : "Envoyer ma participation"}
+                {pending !== participationChallenge.id && <Icon name="arrow" size={14} />}
+              </Button>
+            </Box>
+          </Box>
+        </Box>
+      )}
     </Box>
   );
 }

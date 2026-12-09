@@ -25,7 +25,7 @@ export function save(key: string, value: unknown) {
   }
 }
 
-/** Identifiant stable utilisé par les services gRPC (challenges, assistant, essayage). */
+/** Identifiant stable utilisé par les services gRPC (challenges, assistant). */
 export function clientId(user: SessionUser | null): string {
   if (user) return `profile-${user.id}`;
   let id = load<string | null>("guest-id", null);

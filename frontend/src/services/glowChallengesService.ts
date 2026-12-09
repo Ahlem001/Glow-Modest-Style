@@ -1,5 +1,5 @@
 /**
- * Glow Challenges : présentation des défis, badges et récompenses.
+ * Glow Challenges : présentation des défis et coupons de réduction.
  * Les défis, la progression et les points proviennent du Glow Challenges Service.
  */
 export type Challenge = {
@@ -20,15 +20,6 @@ export type ChallengeProgress = {
   progress: number;
   joined: boolean;
   completedAt?: string;
-};
-
-export type ChallengeReward = {
-  id: string;
-  title: string;
-  description: string;
-  points: number;
-  kind: "Thème profil" | "Personnalisation" | "Avantage partenaire";
-  icon: string;
 };
 
 export const weeklyChallenges: Challenge[] = [
@@ -70,39 +61,6 @@ export const weeklyChallenges: Challenge[] = [
   },
 ];
 
-export const challengeRewards: ChallengeReward[] = [
-  {
-    id: "theme-petal",
-    title: "Thème Pétale",
-    description: "Une décoration de profil rose poudré, présentée dans la vitrine de récompenses.",
-    points: 60,
-    kind: "Thème profil",
-    icon: "flower",
-  },
-  {
-    id: "profile-frame",
-    title: "Cadre Glow",
-    description: "Un cadre doré autour de ton avatar de profil.",
-    points: 110,
-    kind: "Personnalisation",
-    icon: "sparkles",
-  },
-  {
-    id: "promo-reward",
-    title: "Surprise partenaire",
-    description: "Une attention exclusive de nos boutiques partenaires, débloquée par tes points.",
-    points: 180,
-    kind: "Avantage partenaire",
-    icon: "gift",
-  },
-];
-
-export const challengeBadges = [
-  { id: "first-glow", title: "Premier glow", points: 40, icon: "sparkles" },
-  { id: "creative-muse", title: "Muse créative", points: 100, icon: "flower" },
-  { id: "glow-icon", title: "Icône Glow", points: 180, icon: "trophy" },
-] as const;
-
 export function joinChallenge(
   progress: ChallengeProgress[],
   challengeId: string,
@@ -140,11 +98,10 @@ export function earnedChallengePoints(progress: ChallengeProgress[]): number {
   }, 0);
 }
 
-export function unlockedBadgeIds(points: number): string[] {
-  return challengeBadges.filter((badge) => points >= badge.points).map((badge) => badge.id);
-}
-
-export function canUnlockReward(points: number, rewardId: string): boolean {
-  const reward = challengeRewards.find((item) => item.id === rewardId);
-  return Boolean(reward && points >= reward.points);
+/** Informational discount rate for a weekly challenge; codes always come from the API. */
+export function challengeDiscountPercent(challengeId: string): number | null {
+  if (challengeId.startsWith("beige-week-")) return 10;
+  if (challengeId.startsWith("one-hijab-three-looks-")) return 20;
+  if (challengeId.startsWith("budget-look-")) return 30;
+  return null;
 }

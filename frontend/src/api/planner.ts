@@ -39,4 +39,6 @@ export const generatePlan = (body: {
   preferredColors?: string[];
   categories?: string[];
   includeRoutine?: boolean;
+  /** Privilege requested; Planner verifies the corresponding badge with Glow Challenges. */
+  exclusiveMode?: "BEIGE_SIGNATURE" | "CREATIVE_PASTEL" | "CREATIVE_CONTRAST" | "CREATIVE_MIX";
 }) => request<PlanResponse>("/api/v1/plans/generate", { method: "POST", body: json(body), timeout: 20000 });

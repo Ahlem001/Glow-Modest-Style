@@ -1,9 +1,9 @@
 /**
  * Catalogue : recherche, filtres et tri appliqués au catalogue chargé depuis le Catalog Service.
  */
-import { products, type Product } from "../data";
+import { products, productPartnerName, type Product } from "../data";
 
-export type CatalogQuery = { category?: string; search?: string; sort?: string; maxPrice?: number };
+export type CatalogQuery = { category?: string; search?: string; sort?: string; maxPrice?: number; partner?: string };
 
 export function listProducts(
   query: CatalogQuery = {},
@@ -17,6 +17,7 @@ export function listProducts(
         `${product.name} ${product.desc} ${product.category}`
           .toLocaleLowerCase("fr")
           .includes(term) &&
+        (!query.partner || productPartnerName(product) === query.partner) &&
         (query.maxPrice === undefined || product.price <= query.maxPrice),
     )
     .sort((a, b) =>
@@ -24,6 +25,8 @@ export function listProducts(
         ? a.price - b.price
         : query.sort === "desc"
           ? b.price - a.price
+          : query.sort === "az" ? a.name.localeCompare(b.name, "fr", { sensitivity: "base" }) || a.id - b.id
+          : query.sort === "za" ? b.name.localeCompare(a.name, "fr", { sensitivity: "base" }) || a.id - b.id
           : a.id - b.id,
     );
 }

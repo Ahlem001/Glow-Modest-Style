@@ -15,6 +15,14 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT = 12000;
 
+function clientAuth(path: string): Record<string, string> {
+  if (!path.startsWith("/api/")) return {};
+  if (/^\/api\/v1\/(auth\/(login|register|public\/partners)|catalog\/)/.test(path)) return {};
+  const token = sessionStorage.getItem("glow-client-token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+
 export async function request<T>(
   path: string,
   init: RequestInit & { timeout?: number } = {},
@@ -29,6 +37,7 @@ export async function request<T>(
       headers: {
         Accept: "application/json",
         ...(init.body && typeof init.body === "string" ? { "Content-Type": "application/json" } : {}),
+        ...clientAuth(path),
         ...init.headers,
       },
     });
@@ -73,7 +82,7 @@ export async function postEventStream<T>(
 ): Promise<void> {
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...clientAuth(path) },
     body: JSON.stringify(body),
     signal,
   });

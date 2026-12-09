@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import Icon from "../Icon";
 import { normalizeProfile } from "../services/profileService";
-import { createProfile, findProfileByEmail, type RemoteProfile } from "../api/profile";
+import { registerAccount, loginAccount, getProfile, type RemoteProfile } from "../api/profile";
 import "./AuthPage.css";
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
   onModeChange: (mode: "login" | "signup") => void;
   onComplete: (profile: RemoteProfile, created: boolean) => void;
   onGuest: () => void;
+  onBackoffice: (role: "ADMIN" | "PARTNER") => void;
   preferences: { style: string; colors: string; budget: number };
   catalogOnline: boolean | null;
 };
@@ -16,12 +17,13 @@ const styles = ["Minimaliste chic", "Soft & féminin", "Élégant", "Casual conf
 
 /**
  * Connexion / inscription reliées au Profile Service.
- * Le Profile Service ne gère pas de mot de passe : l'espace est identifié par l'adresse e-mail.
+ * Connexion commune : le serveur authentifie et détermine le rôle.
  */
-export default function AuthPage({ mode, onModeChange, onComplete, onGuest, preferences }: Props) {
+export default function AuthPage({ mode, onModeChange, onComplete, onGuest, onBackoffice, preferences }: Props) {
   const signup = mode === "signup";
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [style, setStyle] = useState(preferences.style);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,32 +38,35 @@ export default function AuthPage({ mode, onModeChange, onComplete, onGuest, pref
     setBusy(true);
     setError("");
     try {
-      if (signup) {
-        const profile = normalizeProfile({ name: firstName, style, colors: preferences.colors, budget: preferences.budget });
-        const created = await createProfile({
-          fullName: profile.name,
-          email: email.trim(),
-          stylePreference: profile.style,
-          favoriteColors: profile.colors,
-          budget: profile.budget,
-        });
-        onComplete(created, true);
-      } else {
-        const profile = await findProfileByEmail(email);
-        if (!profile) {
-          setError("Aucun espace n’est associé à cette adresse. Crée le tien en quelques secondes.");
-          return;
-        }
-        onComplete(profile, false);
+      const profile = normalizeProfile({ name: firstName, style, colors: preferences.colors, budget: preferences.budget });
+      const result = signup
+        ? await registerAccount({
+          fullName: profile.name, email: email.trim(), stylePreference: profile.style,
+          favoriteColors: profile.colors, budget: profile.budget,
+        }, password)
+        : await loginAccount(email, password);
+      if (result.user.role === "ADMIN" || result.user.role === "PARTNER") {
+        sessionStorage.removeItem("glow-client-token");
+        sessionStorage.setItem("glow-backoffice-token", result.token);
+        onBackoffice(result.user.role);
+        return;
       }
+      if (result.user.role !== "CLIENT") throw new Error("Rôle de compte inconnu.");
+      sessionStorage.removeItem("glow-backoffice-token");
+      sessionStorage.setItem("glow-client-token", result.token);
+      const current = await getProfile(result.user.id);
+      onComplete(current, signup);
     } catch (failure) {
+      sessionStorage.removeItem("glow-client-token");
       const status = (failure as { status?: number }).status;
       setError(
         status === 409
           ? "Un espace existe déjà avec cette adresse. Connecte-toi pour le retrouver."
-          : status === 400
-            ? "Vérifie les informations saisies (adresse e-mail valide, prénom de 120 caractères maximum)."
-            : "Le service de profils est momentanément indisponible. Réessaie dans un instant.",
+          : status === 401 || status === 403
+            ? "Identifiants incorrects ou compte inactif. Pour un ancien compte client sans mot de passe, contacte l’administrateur."
+            : status === 400
+              ? "Vérifie les informations saisies (e-mail et mot de passe d’au moins 8 caractères à l’inscription)."
+              : "Le service de profils est momentanément indisponible. Réessaie dans un instant.",
       );
     } finally {
       setBusy(false);
@@ -182,6 +187,17 @@ export default function AuthPage({ mode, onModeChange, onComplete, onGuest, pref
                   />
                 </span>
               </label>
+              <label htmlFor="auth-password">
+                Mot de passe
+                <span className="auth-input">
+                  <Icon name="lock" size={18} />
+                  <input id="auth-password" type="password"
+                    autoComplete={signup ? "new-password" : "current-password"}
+                    value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                    minLength={signup ? 8 : undefined} maxLength={72}
+                    placeholder={signup ? "Au moins 8 caractères" : "Ton mot de passe"} required />
+                </span>
+              </label>
               {signup && (
                 <>
                   <label htmlFor="auth-style">
@@ -236,8 +252,8 @@ export default function AuthPage({ mode, onModeChange, onComplete, onGuest, pref
               <Icon name="shield" size={18} />
               <p>
                 <strong>Ton espace, en toute simplicité.</strong> Glow enregistre uniquement ton
-                prénom, ton e-mail et tes préférences de style. Aucun mot de passe n’est demandé :
-                ton espace est retrouvé grâce à ton adresse e-mail.
+                prénom, ton e-mail et tes préférences de style. Ton mot de passe est vérifié
+                par le serveur et stocké sous forme hachée.
               </p>
             </div>
           </div>

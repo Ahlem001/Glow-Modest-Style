@@ -22,7 +22,7 @@ public record GeneratePlanRequest(
         List<RoutineType> routineTypes,
         @Size(max = 40) String exclusiveMode) {
 
-    /** Keeps existing Java callers source-compatible; exclusive features are opt-in. */
+    /** Keeps existing Java callers source-compatible; the legacy exclusiveMode field now selects a palette available to all accounts. */
     public GeneratePlanRequest(
             Long profileId, Occasion occasion, BigDecimal budget, String style,
             List<String> preferredColors, List<ProductCategory> categories,
