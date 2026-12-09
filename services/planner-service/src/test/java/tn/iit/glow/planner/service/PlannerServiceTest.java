@@ -11,7 +11,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.util.ReflectionTestUtils;
 import tn.iit.glow.planner.api.GeneratePlanRequest;
 import tn.iit.glow.planner.api.PlanResponse.Availability;
@@ -25,7 +24,6 @@ import tn.iit.glow.planner.client.ProfileResponse;
 import tn.iit.glow.planner.client.RecommendationClient;
 import tn.iit.glow.planner.client.UpstreamExceptions;
 import tn.iit.glow.planner.client.benefits.UserBenefitsClient;
-import tn.iit.glow.planner.client.benefits.UserBenefitsResponse;
 import tn.iit.glow.planner.client.partner.PartnerAvailability;
 import tn.iit.glow.planner.client.partner.PartnerStoreClient;
 import tn.iit.glow.planner.persistence.GeneratedPlan;
@@ -43,21 +41,19 @@ class PlannerServiceTest {
             planRepository, new ObjectMapper().findAndRegisterModules(), 3);
 
     @Test
-    void rejectsExclusiveBeigeThemeWhenBadgeIsNotEarned() {
+    void paletteDoesNotRequireABadgeOrBenefitsService() {
         when(profileClient.getProfile(1L))
                 .thenReturn(new ProfileResponse(1L, "Test user", "elegant", "beige", BigDecimal.valueOf(200)));
         UserBenefitsClient benefitsClient = org.mockito.Mockito.mock(UserBenefitsClient.class);
-        when(benefitsClient.getBenefits("profile-1")).thenReturn(new UserBenefitsResponse(
-                "profile-1", 80, List.of("Creative Stylist"), List.of("CREATIVE_STUDIO"),
-                "Membre Glow", 0, null));
-        PlannerService securedPlanner = new PlannerService(
-                profileClient, catalogClient, recommendationClient, partnerStoreClient,
-                planRepository, new ObjectMapper().findAndRegisterModules(), benefitsClient, 3);
-
-        assertThrows(ResponseStatusException.class, () -> securedPlanner.generate(new GeneratePlanRequest(
-                1L, Occasion.WEDDING, BigDecimal.valueOf(100), null, null, null, false, null,
-                "BEIGE_SIGNATURE")));
-        org.mockito.Mockito.verifyNoInteractions(catalogClient);
+        PlannerService planner = new PlannerService(profileClient, catalogClient, recommendationClient,
+                partnerStoreClient, planRepository, new ObjectMapper().findAndRegisterModules(), benefitsClient, 3);
+        // A controlled downstream failure proves the palette passes validation and reaches the catalog.
+        IllegalStateException sentinel = new IllegalStateException("catalog reached");
+        when(catalogClient.findCandidates(null, BigDecimal.valueOf(200))).thenThrow(sentinel);
+        assertEquals(sentinel, assertThrows(IllegalStateException.class, () -> planner.generate(new GeneratePlanRequest(
+                1L, Occasion.WEDDING, BigDecimal.valueOf(200), null, null, null, false, null, "BEIGE_SIGNATURE"))));
+        org.mockito.Mockito.verifyNoInteractions(benefitsClient);
+        verify(catalogClient).findCandidates(null, BigDecimal.valueOf(200));
     }
 
     @Test

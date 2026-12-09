@@ -30,7 +30,7 @@ export function SmartDiscover({ onNavigate }: { onNavigate: (page: Page) => void
           page: "challenges",
           icon: "trophy",
           title: "Relève ton défi de la semaine",
-          description: "Collectionne points et badges.",
+          description: "Gagne des coupons de réduction en terminant tes défis.",
           label: "Glow Challenges",
         },
       ].map((item) => (
@@ -65,6 +65,11 @@ export default function IntelligentFeatures(props: {
   onApplyProfile: (profile: AssistantContext) => void;
   onViewProduct: (product: Product) => void;
 }) {
+  if (!props.userId.startsWith("profile-")) {
+    return ["assistant", "scanner", "challenges"].includes(props.page) ? (
+      <Box className="panel"><Text as="h3">Connecte-toi pour accéder à ton espace personnalisé.</Text><a className="button primary" href="/connexion">Se connecter</a></Box>
+    ) : null;
+  }
   return (
     <Box>
       <Box className="smart-route" hidden={props.page !== "assistant"}>

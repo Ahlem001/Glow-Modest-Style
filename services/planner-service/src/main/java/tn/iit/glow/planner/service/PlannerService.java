@@ -33,7 +33,6 @@ import tn.iit.glow.planner.api.PlanTypes.RoutineType;
 import tn.iit.glow.planner.client.CatalogClient;
 import tn.iit.glow.planner.client.CatalogProduct;
 import tn.iit.glow.planner.client.benefits.UserBenefitsClient;
-import tn.iit.glow.planner.client.benefits.UserBenefitsResponse;
 import tn.iit.glow.planner.client.ProfileClient;
 import tn.iit.glow.planner.client.ProfileResponse;
 import tn.iit.glow.planner.client.RecommendationClient;
@@ -55,7 +54,6 @@ public class PlannerService {
     private final PartnerStoreClient partnerStoreClient;
     private final GeneratedPlanRepository planRepository;
     private final ObjectMapper objectMapper;
-    private final UserBenefitsClient userBenefitsClient;
     private final int maxLookItems;
     /** Dernière tenue par profil : permet de favoriser d'autres pièces au prochain clic. */
     private final Map<Long, Set<Long>> lastGeneratedProductIds = new ConcurrentHashMap<>();
@@ -68,7 +66,7 @@ public class PlannerService {
             PartnerStoreClient partnerStoreClient,
             GeneratedPlanRepository planRepository,
             ObjectMapper objectMapper,
-            UserBenefitsClient userBenefitsClient,
+            UserBenefitsClient legacyBenefitsClient, // Kept for source compatibility; palettes no longer require benefits.
             @Value("${planner.generation.max-look-items:5}") int maxLookItems) {
         this.profileClient = profileClient;
         this.catalogClient = catalogClient;
@@ -76,7 +74,6 @@ public class PlannerService {
         this.partnerStoreClient = partnerStoreClient;
         this.planRepository = planRepository;
         this.objectMapper = objectMapper;
-        this.userBenefitsClient = userBenefitsClient;
         this.maxLookItems = maxLookItems;
     }
 
@@ -101,13 +98,13 @@ public class PlannerService {
                 ? profile.stylePreference()
                 : request.style().trim();
         List<String> warnings = new ArrayList<>();
-        applyExclusiveMode(request, profile, colors, warnings);
+        applyStyleMode(request, colors, warnings);
         if (request.exclusiveMode() != null && !request.exclusiveMode().isBlank()) {
             style = switch (request.exclusiveMode().trim().toUpperCase(Locale.ROOT)) {
                 case "BEIGE_SIGNATURE" -> "Signature beige · Élégance";
-                case "CREATIVE_PASTEL" -> "Creative Stylist · Pastel layering";
-                case "CREATIVE_CONTRAST" -> "Creative Stylist · Contrastes";
-                case "CREATIVE_MIX" -> "Creative Stylist · Mix & Match";
+                case "CREATIVE_PASTEL" -> "Studio · Pastel layering";
+                case "CREATIVE_CONTRAST" -> "Studio · Contrastes";
+                case "CREATIVE_MIX" -> "Studio · Mix & Match";
                 default -> style;
             };
         }
@@ -212,50 +209,36 @@ public class PlannerService {
         return response;
     }
 
-    private void applyExclusiveMode(
-            GeneratePlanRequest request, ProfileResponse profile, List<String> colors, List<String> warnings) {
+    private void applyStyleMode(
+            GeneratePlanRequest request, List<String> colors, List<String> warnings) {
         String requestedMode = request.exclusiveMode();
         if (requestedMode == null || requestedMode.isBlank()) return;
-        if (userBenefitsClient == null) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "La vérification des badges n'est pas configurée.");
-        }
         String mode = requestedMode.trim().toUpperCase(Locale.ROOT);
-        UserBenefitsResponse benefits = userBenefitsClient.getBenefits("profile-" + profile.id());
-        List<String> privileges = benefits.privileges() == null ? List.of() : benefits.privileges();
         switch (mode) {
             case "BEIGE_SIGNATURE" -> {
-                if (!privileges.contains("BEIGE_SIGNATURE_THEME")) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                            "Le thème Signature beige est réservé au badge Icône beige.");
-                }
                 colors.clear();
                 colors.addAll(List.of("Beige", "Neutres"));
-                warnings.add("Avantage activé : thème exclusif Signature beige.");
+                warnings.add("Palette sélectionnée : Signature beige.");
             }
             case "CREATIVE_PASTEL", "CREATIVE_CONTRAST", "CREATIVE_MIX" -> {
-                if (!privileges.contains("CREATIVE_STUDIO")) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                            "Le Studio créatif est réservé au badge Styliste créative.");
-                }
                 colors.clear();
                 switch (mode) {
                     case "CREATIVE_PASTEL" -> {
                         colors.add("Pastels");
-                        warnings.add("Avantage activé : modèle exclusif Pastel layering.");
+                        warnings.add("Palette sélectionnée : Pastel layering.");
                     }
                     case "CREATIVE_CONTRAST" -> {
                         colors.add("Contrastes");
-                        warnings.add("Avantage activé : modèle exclusif Contrastes.");
+                        warnings.add("Palette sélectionnée : Contrastes.");
                     }
                     default -> {
                         colors.addAll(List.of("Neutres", "Pastels", "Contrastes"));
-                        warnings.add("Avantage activé : modèle exclusif Mix & Match.");
+                        warnings.add("Palette sélectionnée : Mix & Match.");
                     }
                 }
             }
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Mode exclusif inconnu : " + requestedMode);
+                    "Mode de style inconnu : " + requestedMode);
         }
     }
 

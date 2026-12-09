@@ -16,9 +16,35 @@ export type Product = {
   image: string;
   colors: string[];
   brand?: string;
+  /** Boutique partenaire propriétaire du produit (slug renvoyé par Catalog Service). */
+  partnerSlug?: string;
+  /** Nom courant de la boutique, lu depuis Profile Service. */
+  partnerName?: string;
   /** Catégorie détaillée du catalogue (HIJAB, TOP, BOTTOM, DRESS, BAG…). */
   code?: string;
 };
+
+/** Libellés des boutiques configurées dans les comptes professionnels. */
+export const partnerStoreNames: Record<string, string> = {
+  "lune-modeste": "Lune Modeste",
+  "atelier-nova": "Atelier Nova",
+  "maison-eclat": "Maison Éclat",
+};
+
+/** Répartition de repli identique à la migration SQL V6 du Catalog Service. */
+export function defaultPartnerSlug(categoryOrCode: string | undefined): string {
+  const category = (categoryOrCode || "").toUpperCase();
+  if (["MAKEUP", "SKINCARE"].includes(category)) return "maison-eclat";
+  if (["BAG", "ACCESSORY", "DRESS", "ACCESSOIRES"].includes(category)) return "atelier-nova";
+  return "lune-modeste";
+}
+
+export function productPartnerName(product: Product): string {
+  if (product.partnerName?.trim()) return product.partnerName.trim();
+  const slug = product.partnerSlug || defaultPartnerSlug(product.code || product.category);
+  return partnerStoreNames[slug] || slug.replace(/-/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 /**
  * Catalogue de référence, identique au jeu initial du Catalog Service (migration V3).
  * Il sert d'affichage immédiat au démarrage et de repli si le Gateway est injoignable.

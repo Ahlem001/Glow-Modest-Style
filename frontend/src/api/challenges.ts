@@ -1,4 +1,4 @@
-/** Glow Challenges (gRPC + PostgreSQL) via le Gateway : /api/v1/challenges/**. */
+/** Glow Challenges via l’API Gateway : défis, participations, preuves photo et récompenses. */
 import { json, request } from "./http";
 
 export type RemoteChallenge = {
@@ -22,6 +22,14 @@ export type Participation = {
   pointsAwarded: number;
   badgeUnlocked: string;
 };
+export type ParticipationPhoto = {
+  photoId: number;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+  url: string;
+};
 export type Rewards = { userId: string; totalPoints: number; badges: string[] };
 
 export const listChallenges = (userId: string) =>
@@ -31,10 +39,28 @@ export const joinChallenge = (challengeId: string, userId: string) =>
     method: "POST",
     body: json({ userId }),
   });
-export const submitProgress = (challengeId: string, userId: string, proofNote = "") =>
-  request<Participation>(`/api/v1/challenges/${encodeURIComponent(challengeId)}/progress`, {
-    method: "POST",
-    body: json({ userId, progressIncrement: 1, proofNote }),
-  });
+
+/** Envoie réellement les fichiers, pas seulement leurs aperçus locaux. */
+export const submitProgressWithPhotos = (
+  challengeId: string,
+  userId: string,
+  proofNote: string,
+  photos: File[],
+) => {
+  const body = new FormData();
+  body.append("userId", userId);
+  body.append("progressIncrement", String(photos.length));
+  body.append("proofNote", proofNote);
+  photos.forEach((photo) => body.append("photos", photo, photo.name));
+  return request<Participation>(
+    `/api/v1/challenges/${encodeURIComponent(challengeId)}/progress-with-photos`,
+    { method: "POST", body, timeout: photos.length > 1 ? 115_000 : 75_000 },
+  );
+};
+
+export const listParticipationPhotos = (challengeId: string, userId: string) =>
+  request<ParticipationPhoto[]>(
+    `/api/v1/challenges/${encodeURIComponent(challengeId)}/photos?userId=${encodeURIComponent(userId)}`,
+  );
 export const getRewards = (userId: string) =>
   request<Rewards>(`/api/v1/challenges/rewards/${encodeURIComponent(userId)}`);

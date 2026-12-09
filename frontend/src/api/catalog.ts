@@ -1,5 +1,5 @@
-/** Catalog Service (REST) via le Gateway : /api/catalog/** → /api/v1/**. */
-import { images, products as referenceCatalog, type Product } from "../data";
+/** Catalog Service (REST) via le Gateway : /api/v1/catalog/** → /api/v1/**. */
+import { defaultPartnerSlug, images, products as referenceCatalog, type Product } from "../data";
 import { request } from "./http";
 
 type CatalogProduct = {
@@ -11,8 +11,10 @@ type CatalogProduct = {
   price: number;
   currency?: string;
   imageUrl?: string | null;
+  partnerSlug?: string | null;
 };
-type Page<T> = { content: T[] };
+type PublicPartner = { name: string; slug: string };
+type Page<T> = { content: T[]; totalPages?: number; last?: boolean };
 
 /** Catégories du Catalog Service (codes) ↔ libellés de l'interface. */
 export const categoryLabels: Record<string, string> = {
@@ -55,11 +57,9 @@ export function fallbackImage(category: string): string {
   }
 }
 
-function toProduct(item: CatalogProduct): Product {
+function toProduct(item: CatalogProduct, partnerNames: Record<string, string>): Product {
   const category = categoryLabels[item.category?.toUpperCase()] || item.category || "Accessoires";
-  const reference =
-    referenceCatalog.find((product) => product.name === item.name) ||
-    referenceCatalog.find((product) => product.id === item.id);
+  const reference = referenceCatalog.find((product) => product.name === item.name);
   return {
     id: item.id,
     name: item.name,
@@ -69,14 +69,24 @@ function toProduct(item: CatalogProduct): Product {
     // Les produits de référence (reconnus par leur nom) utilisent les photos du dossier
     // public/images/products et leurs nuanciers ; les autres produits ajoutés via l'API
     // utilisent l'image enregistrée dans le catalogue.
-    image: reference ? reference.image : item.imageUrl || fallbackImage(category),
+    image: item.imageUrl?.trim() || reference?.image || fallbackImage(category),
     colors: reference ? reference.colors : [],
     brand: item.brand || undefined,
+    partnerSlug: item.partnerSlug || reference?.partnerSlug || defaultPartnerSlug(item.category),
+    partnerName: partnerNames[item.partnerSlug || reference?.partnerSlug || defaultPartnerSlug(item.category)]
+      || undefined,
     code: item.category?.toUpperCase(),
   };
 }
 
 export async function fetchCatalog(): Promise<Product[]> {
-  const page = await request<Page<CatalogProduct>>("/api/catalog/products?page=0&size=100&sort=id");
-  return (page?.content || []).map(toProduct);
+  const partners = await request<PublicPartner[]>("/api/v1/auth/public/partners", { timeout: 3000 }).catch(() => [] as PublicPartner[]);
+  const names = Object.fromEntries(partners.map((partner) => [partner.slug, partner.name] as const));
+  const all: CatalogProduct[] = [];
+  for (let pageNumber = 0; pageNumber < 500; pageNumber++) {
+    const page = await request<Page<CatalogProduct>>(`/api/v1/catalog/products?page=${pageNumber}&size=100&sort=id,asc`, { timeout: 30000 });
+    all.push(...(page.content || []));
+    if (page.last === true || (page.totalPages !== undefined && pageNumber + 1 >= page.totalPages) || (page.totalPages === undefined && (page.content || []).length < 100)) break;
+  }
+  return all.map((item) => toProduct(item, names));
 }

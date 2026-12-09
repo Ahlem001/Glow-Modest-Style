@@ -19,7 +19,7 @@ export function normalizeProfile(input: Partial<Profile>): Profile {
     name: input.name?.trim().slice(0, 30) || defaultProfile.name,
     style: input.style || defaultProfile.style,
     colors: input.colors || defaultProfile.colors,
-    budget: Math.max(30, Math.min(400, budget)),
+    budget: Math.max(150, Math.min(400, budget)),
   };
 }
 
