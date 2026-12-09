@@ -11,11 +11,11 @@ public interface LookRepository extends JpaRepository<Look, Long> {
 
     @Query("""
             select distinct l from Look l
-            where (:q is null
-                   or lower(l.title) like lower(concat('%', :q, '%'))
-                   or lower(coalesce(l.description, '')) like lower(concat('%', :q, '%')))
-              and (:occasion is null
-                   or lower(coalesce(l.occasion, '')) = lower(:occasion))
+            where (cast(:q as String) is null
+                   or lower(l.title) like lower(concat('%', cast(:q as String), '%'))
+                   or lower(coalesce(l.description, '')) like lower(concat('%', cast(:q as String), '%')))
+              and (cast(:occasion as String) is null
+                   or lower(coalesce(l.occasion, '')) = lower(cast(:occasion as String)))
             """)
     Page<Look> search(@Param("q") String q,
                       @Param("occasion") String occasion,

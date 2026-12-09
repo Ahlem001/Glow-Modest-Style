@@ -23,9 +23,10 @@ class ProductControllerTest {
         ProductService service = mock(ProductService.class);
         ProductController controller = new ProductController(service);
         ProductResponse product = new ProductResponse(1L, "Hijab", "Cotton hijab", "Hijab", "Brand A",
-                new BigDecimal("25.00"), "TND", null, Instant.now());
-        when(service.search(null, null, null, null, null, PageRequest.of(0, 20)))
+                new BigDecimal("25.00"), "TND", null, null, Instant.now());
+        when(service.search(null, null, null, null, null, null, null, null, PageRequest.of(0, 20)))
                 .thenReturn(new PageImpl<>(List.of(product)));
-        assertEquals(1, controller.search(null, null, null, null, null, PageRequest.of(0, 20)).getTotalElements());
+        assertEquals(1, controller.search(null, null, null, null, null, null,
+                PageRequest.of(0, 20), null).getTotalElements());
     }
 }

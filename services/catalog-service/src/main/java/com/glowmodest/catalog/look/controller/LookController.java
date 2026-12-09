@@ -25,6 +25,7 @@ public class LookController {
     }
 
     @PostMapping
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public ResponseEntity<LookResponse> create(@Valid @RequestBody LookRequest request) {
         LookResponse response = service.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()

@@ -11,11 +11,11 @@ public interface RoutineRepository extends JpaRepository<Routine, Long> {
 
     @Query("""
             select distinct r from Routine r
-            where (:q is null
-                   or lower(r.title) like lower(concat('%', :q, '%'))
-                   or lower(coalesce(r.description, '')) like lower(concat('%', :q, '%')))
-              and (:routineType is null
-                   or lower(coalesce(r.routineType, '')) = lower(:routineType))
+            where (cast(:q as String) is null
+                   or lower(r.title) like lower(concat('%', cast(:q as String), '%'))
+                   or lower(coalesce(r.description, '')) like lower(concat('%', cast(:q as String), '%')))
+              and (cast(:routineType as String) is null
+                   or lower(coalesce(r.routineType, '')) = lower(cast(:routineType as String)))
             """)
     Page<Routine> search(@Param("q") String q,
                          @Param("routineType") String routineType,

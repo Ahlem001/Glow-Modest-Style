@@ -5,4 +5,4 @@ import java.time.Instant;
 
 public record ProductResponse(Long id, String name, String description, String category,
                               String brand, BigDecimal price, String currency,
-                              String imageUrl, Instant createdAt) {}
+                              String imageUrl, String partnerSlug, Instant createdAt) {}

@@ -25,6 +25,7 @@ public class RoutineController {
     }
 
     @PostMapping
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public ResponseEntity<RoutineResponse> create(@Valid @RequestBody RoutineRequest request) {
         RoutineResponse response = service.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
