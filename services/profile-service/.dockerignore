@@ -2,3 +2,17 @@ target
 .git
 .idea
 .vscode
+
+.env
+.env.*
+**/.env
+**/.env.*
+*.bak
+*.bak-*
+**/*.bak
+**/*.bak-*
+.git
+**/target
+**/node_modules
+**/dist
+*.log

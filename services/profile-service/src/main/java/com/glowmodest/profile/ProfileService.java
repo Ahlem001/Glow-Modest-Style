@@ -23,8 +23,13 @@ public class ProfileService {
 
     @Transactional(readOnly = true)
     public Profile findById(Long id) {
-        return repository.findById(id)
+        Profile profile = repository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Profile " + id + " not found"));
+        if (!profile.isActive()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Ce compte client est désactivé.");
+        }
+        return profile;
     }
 
     public Profile create(Profile profile) {
